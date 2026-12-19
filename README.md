@@ -13,6 +13,8 @@ converter that makes the trainer turn *exactly* like your game.
 
 <img src="docs/gameplay.gif" alt="Gameplay: Gridshot, AD Strafe Tracker and Spidershot" width="88%" />
 
+<a href="https://jeaxtech.org/apps/aimlabspro"><img alt="Download on jeaxtech.org" src="https://img.shields.io/badge/Download%20on-jeaxtech.org-8dff6a?style=for-the-badge&labelColor=0b1220"></a>
+
 </div>
 
 ---
