@@ -3,9 +3,9 @@ import * as THREE from 'three';
 export const MAP_DEFINITIONS = {
   gridshot_arena: {
     id: 'gridshot_arena',
-    name: 'Aim Arena (Aimlabs Pro)',
+    name: 'Grid Arena',
     theme: 'aimlabs',
-    description: 'High-contrast, professional neon grid arena. Optimized for maximum FPS, speed and reflex clarity.',
+    description: 'Dark room with a lit grid wall. High contrast, nothing to distract you.',
     wallColor: 0x111625,
     floorColor: 0x090d16,
     gridColor: 0x00f0ff,
@@ -17,9 +17,9 @@ export const MAP_DEFINITIONS = {
   },
   cyberpunk_warehouse: {
     id: 'cyberpunk_warehouse',
-    name: 'Cyberpunk Neon Bay',
+    name: 'Neon Bay',
     theme: 'cyberpunk',
-    description: 'Neon highlights, dark metallic industrial panels, and futuristic cyber atmosphere.',
+    description: 'Industrial bay with dark metal panels and neon strips.',
     wallColor: 0x150b24,
     floorColor: 0x0e0618,
     gridColor: 0xff0055,
@@ -31,9 +31,9 @@ export const MAP_DEFINITIONS = {
   },
   cs_courtyard: {
     id: 'cs_courtyard',
-    name: 'Dust II / Mirage Courtyard',
+    name: 'Desert Courtyard',
     theme: 'cs',
-    description: 'Classic CS sandstone masonry, bright desert sky, and competitive tactical shooter environment.',
+    description: 'Sandstone walls, crates and bright daylight. Busy background like a real map.',
     wallColor: 0xc8b598,
     floorColor: 0xb5a07c,
     gridColor: 0x947c59,
@@ -45,9 +45,9 @@ export const MAP_DEFINITIONS = {
   },
   scifi_hangar: {
     id: 'scifi_hangar',
-    name: 'Valorant Training Facility',
+    name: 'Training Range',
     theme: 'valorant',
-    description: 'Valorant Range-inspired clean white ceramics, wood accents, and synthetic turf details.',
+    description: 'Clean white range with wood trim. Bright and even lighting.',
     wallColor: 0xd8dde6,
     floorColor: 0x222a35,
     gridColor: 0x00f59b,
@@ -59,9 +59,9 @@ export const MAP_DEFINITIONS = {
   },
   neon_tokyo: {
     id: 'neon_tokyo',
-    name: 'Neo Tokyo Synthwave',
+    name: 'Synthwave',
     theme: 'synthwave',
-    description: 'Retro synthwave aesthetic with deep midnight violet floor, cyan laser grids, and hot pink sunset horizon.',
+    description: 'Violet floor, laser grid and a sunset on the horizon.',
     wallColor: 0x1f082e,
     floorColor: 0x0a0314,
     gridColor: 0x00f0ff,
@@ -73,9 +73,9 @@ export const MAP_DEFINITIONS = {
   },
   icebox_hangar: {
     id: 'icebox_hangar',
-    name: 'Icebox Arctic Base',
+    name: 'Arctic Base',
     theme: 'arctic',
-    description: 'Sub-zero military research base with frosted metallic plating, glacial blue lighting, and extreme visibility.',
+    description: 'Frosted metal and cold blue light. Very bright, easy target visibility.',
     wallColor: 0x9fbcd1,
     floorColor: 0x1e2e3d,
     gridColor: 0x64d8ff,
@@ -126,8 +126,27 @@ export class MapManager {
     // Subtle depth fog in the arena's own color
     this.scene.fog = new THREE.Fog(theme.fog, 28, 95);
     this.scene.background = new THREE.Color(theme.fog);
+    if (this.simple) this.swapMaterials();
 
     return def;
+  }
+
+  // Cheap lighting for slow graphics cards: the walls fill the whole screen, so their
+  // shader is most of the work
+  setSimple(on) {
+    if (on === !!this.simple) return;
+    this.simple = on;
+    this.loadMap(this.currentMapId);
+  }
+
+  swapMaterials() {
+    const cheap = new Map();
+    this.mapObjectsGroup.traverse(o => {
+      const m = o.material;
+      if (!m?.isMeshStandardMaterial) return;
+      if (!cheap.has(m)) cheap.set(m, new THREE.MeshLambertMaterial({ color: m.color, map: m.map }));
+      o.material = cheap.get(m);
+    });
   }
 
   add(mesh, x, y, z, collider = false) {

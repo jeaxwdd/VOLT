@@ -1,0 +1,487 @@
+// Online modes and maps, shared by the server and the game. Maps are plain lists
+// of boxes: { x0,x1,y0,y1,z0,z1, c: color, pad?: launch speed, glass?: true }.
+// Yaw 0 looks towards -z.
+
+export const MODES = {
+  duel:    { name: 'Versus',        min: 1, pvp: true, teams: true, versus: true, limit: 5, time: 600, desc: '1v1 up to 4v4. Bots fill empty places, the rest watch.' },
+  ffa:     { name: 'Free for All',  min: 2, pvp: true, limit: 20, time: 300, desc: 'Everyone for themselves. First to 20 kills.' },
+  tdm:     { name: 'Team Fight',    min: 2, pvp: true, teams: true, limit: 30, time: 420, desc: 'Red against blue. First team to 30.' },
+  gungame: { name: 'Gun Game',      min: 2, pvp: true, limit: 9,  time: 480, desc: 'Every kill gives you the next gun. Finish all 9.' },
+  sniper:  { name: 'Snipers Only',  min: 2, pvp: true, weapon: 'awp', limit: 15, time: 300, desc: 'AWP only. First to 15 kills.' },
+  koth:    { name: 'Hold the Zone', min: 2, pvp: true, limit: 60, time: 420, desc: 'Stand alone in the zone to score. First to 60.' },
+  coop:    { name: 'Team vs Bots',  min: 1, pvp: true, teams: true, coop: true, limit: 40, time: 420, desc: 'Everyone together against the bots. First to 40.' },
+  parkour: { name: 'Parkour Race',  min: 1, course: true, time: 1800, desc: 'Jump to the finish. Best time wins.' },
+  freerun: { name: 'Parkour Practice', min: 1, course: true, time: 3600, desc: 'No hurry: run the course as often as you like.' },
+  training: { name: 'Training Grounds', min: 1, time: 3600, desc: 'Train together: targets, moving bots and jumps.' },
+  aimrace: { name: 'Aim Race',      min: 1, time: 60,  desc: 'Same targets for everyone. Hit them first.' }
+};
+
+// Room options, chosen like the mode and map. Sizes are red v blue.
+export const SIZES = ['1v1', '1v2', '1v3', '1v4', '2v2', '2v3', '2v4', '3v3', '3v4', '4v4'];
+export const BOTS = [0, 1, 2, 4, 6, 8];
+export const SKILLS = { easy: 'Easy bots', normal: 'Normal bots', hard: 'Hard bots' };
+export const teamSize = (size) => size.split('v').map(Number);
+
+// Damage per body hit. Health is 100 and there is no headshot bonus.
+export const DAMAGE = { ak47: 27, m4a1: 25, vandal: 28, deagle: 45, usps: 24, glock: 20, awp: 90, phantom: 23, mp9: 17 };
+export const FIRE_RPM = { ak47: 600, m4a1: 600, vandal: 585, deagle: 260, usps: 350, glock: 400, awp: 45, phantom: 660, mp9: 850 };
+export const GUN_ORDER = ['mp9', 'phantom', 'ak47', 'vandal', 'm4a1', 'deagle', 'usps', 'glock', 'awp'];
+
+export const box = (x, y, z, w, h, d, c, extra) => ({
+  x0: x - w / 2, x1: x + w / 2, y0: y, y1: y + h, z0: z - d / 2, z1: z + d / 2, c, ...extra
+});
+
+// `stand`: height where the +z wall turns into the glass front of the viewing room
+const room = (w, d, h, floor, wall, stand) => [
+  box(0, -1, 0, w + 2, 1, d + 2, floor),
+  box(0, 0, -d / 2 - 0.5, w + 2, h, 1, wall), box(0, 0, d / 2 + 0.5, w + 2, stand ? stand - 0.4 : h, 1, wall),
+  box(-w / 2 - 0.5, 0, 0, 1, h, d, wall), box(w / 2 + 0.5, 0, 0, 1, h, d, wall),
+  ...(stand ? viewing(w, d / 2 + 0.5, stand, Math.max(3.4, h - stand)) : [])
+];
+
+// The room behind glass where everyone who is not fighting walks around and watches
+function viewing(w, z, y, h) {
+  return [
+    box(0, y, z, w + 2, h, 0.2, 0xbfe0ee, { glass: true }),
+    box(0, y - 0.4, z + 3.85, w + 2, 0.4, 8.7, 0x4a4038), box(0, y, z + 5.6, w - 6, 0.45, 2, 0x6a4a38), // floor and a raised step
+    box(0, y, z + 8.4, w + 2, h, 0.4, 0x2f333b), box(0, y + h, z + 4.2, w + 2, 0.3, 8.6, 0x24272d),
+    box(-w / 2 - 0.8, y, z + 4.2, 0.4, h, 8, 0x3a3f49), box(w / 2 + 0.8, y, z + 4.2, 0.4, h, 8, 0x3a3f49)
+  ];
+}
+const watchSpots = (z, y) => [1.6, 3.4].flatMap(k => [0, -2, 2, -4, 4, -6].map(x => [x, y, z + k, 0]));
+
+// Point symmetry keeps both sides of a map equal
+const mirror = (list) => [...list, ...list.map(b => ({ ...b, x0: -b.x1, x1: -b.x0, z0: -b.z1, z1: -b.z0 }))];
+const mirrorSpawns = (list) => [...list, ...list.map(([x, y, z, yaw]) => [-x, y, -z, yaw + Math.PI])];
+
+// Steps of 0.4 m, rising towards (dx, dz)
+const stairs = (x, z, dx, dz, n, width, c, y = 0) => Array.from({ length: n }, (_, i) =>
+  box(x + dx * i * 0.6, y, z + dz * i * 0.6, dx ? 0.6 : width, 0.4 * (i + 1), dz ? 0.6 : width, c));
+
+// ---------- parkour ----------
+// A course is a list of jumps: { gap, dy, side, w, l, turn (-1 left / 1 right), cp, pad, hurdle }
+const course = (id, name, desc, theme, steps) => ({ ...build({ id, name, desc, theme, steps }, 'normal'), src: { id, name, desc, theme, steps } });
+
+export function build({ id, name, desc, theme, steps: written }, level, order = ORDER[id]) {
+  const steps = longer(written, order), { size, gap: far } = LEVELS[level];
+  const boxes = [], checkpoints = [], path = [], floors = [0]; // floors: lowest platform after each checkpoint
+  let hx = 0, hz = -1;             // heading
+  let ex = 0, ez = -3, y = 0;      // middle of the front edge of the last platform
+  boxes.push(box(0, -0.5, 0, 8, 0.5, 6, theme.start));
+  path.push({ box: boxes[0], gap: 0, dy: 0 });
+  steps.forEach((s, i) => {
+    const { dy = 0, turn = 0, pad, cp, hurdle } = s, side = (s.side || 0) * far;
+    const gap = (s.gap ?? 2.5) * (dy > 0.5 ? Math.min(1, far) : far), w = Math.max(0.36, (s.w ?? 2.4) * (cp ? Math.max(1, size) : size)), l = Math.max(1, (s.l ?? 2.4) * (cp || hurdle ? Math.max(1, size) : size));
+    y += dy;
+    floors[floors.length - 1] = Math.min(floors.at(-1), y);
+    const rx = -hz, rz = hx;       // right-hand direction
+    const cx = ex + hx * (gap + l / 2) + rx * side;
+    const cz = ez + hz * (gap + l / 2) + rz * side;
+    const last = i === steps.length - 1;
+    const color = last ? theme.finish : cp ? theme.cp : pad ? theme.pad : theme.plat[i % theme.plat.length];
+    const b = box(cx, y - 0.5, cz, hx ? l : w, 0.5, hx ? w : l, color, pad ? { pad } : undefined);
+    boxes.push(b);
+    path.push({ box: b, gap, dy, side, pad });
+    if (hurdle) boxes.push(box(cx, y, cz, hx ? 0.4 : w, hurdle, hx ? w : 0.4, theme.start));
+    if (cp || last) { checkpoints.push({ x: cx, y, z: cz, yaw: Math.atan2(-hx, -hz) }); floors.push(y); }
+    if (turn) {
+      [hx, hz] = turn > 0 ? [-hz, hx] : [hz, -hx];
+      checkpoints.length && cp && (checkpoints.at(-1).yaw = Math.atan2(-hx, -hz));
+      ex = cx + hx * w / 2; ez = cz + hz * w / 2;
+    } else {
+      ex = cx + hx * l / 2; ez = cz + hz * l / 2;
+    }
+  });
+  const minY = Math.min(...boxes.map(b => b.y0));
+  return {
+    id, name, desc, modes: ['parkour', 'freerun'], sky: theme.sky, boxes, path, checkpoints, floors,
+    killY: minY - 9,
+    spawns: [[-2.4, 0, 1.5, 0], [0, 0, 1.5, 0], [2.4, 0, 1.5, 0], [-1.2, 0, 0, 0], [1.2, 0, 0, 0], [0, 0, 2.4, 0]]
+  };
+}
+// Every course is played longer than it is written: its own sections come back in a new order
+// (1 = start to first checkpoint, 2 = the next...). A minus sign mirrors a section, so it does
+// not feel like the same one. The orders were searched so that no platform hangs over another.
+const ORDER = {
+  rookie: [1, 5, 6, -6, 5, -1, 4, -2, 2, -2, -6, 5, -3, -1, 5, 1, -4, 2, -2],
+  frost: [9, 10, -8, 3, -9, -3, 9, 4, -8, -2, 10, 7, -10, -7, 5, 8, -5, 7, 6, -8, 3, -3, -7],
+  slalom: [9, 7, -1, 6, -4, -9, -4, 6, -5, -4],
+  hurdles: [5, -4, 2, -5, -2, 5, 2, -4, -1, 5, 4, -5, -4, 3, 4, -3, 4],
+  stones: [-5, -6, 3, -1, 1, 4, 1, 2, 4, -2, 2],
+  downhill: [1, -2, 5, 2, 5, -5, 3, -5, 6, 1, 6, 4, 6, -3, -6, -1],
+  helix: [1, -3, 6, 3, 7, 6, -7, 3, 8],
+  canyon: [-5, 2, -6, -2, 6, 3, -5, 6, 4, -6, -4, 3, 5, -3, 4, -5],
+  skyline: [7, -6, 1, 3, -3, 6, -8, -9, 8, -8, 9, -8],
+  launch: [1, -2, 5, 2, 5, -5, 3, -5, 6, 1, 6, 4, 6, -3, -6, -1, -3, 6, 5, -1, 4],
+  cliffs: [1, -4, 9, 4, 10, 9, -10, 5, -9, 12, 2, 12, 8, 11, -5],
+  gauntlet: [1, -2, 5, 2, 5, -5, 3, -5, 6, 1, -3, -6, -1, -3, 6, 5, -1, 4, -3, -6],
+  tower: [1, -3, 7, 3, 7, -8, 4, -7, 9, 2, 9, 6, 9, -4],
+  tightrope: [4, -2, 2, -6, 5, -3, 5, -3, -5, -6, 4, 5, 6, 3, 5, 2, 6, -4, 1, -1, 6],
+  marathon: [1, -4, 10, 5, 12, 2, 13, 9, 12, -5, -11, -12, -5, 9, -7, -6, -5, 5, -8],
+  ultra: [1, -9, 21, 10, 22, 20, -23, 26, -5, -2, 16, -12],
+  harbor: [-3, -2, 4, -1, -5, -4, 3, 1, 5, -4, -1, -4, 1, 4, 1, 3, -2, 2, 1, 4, -3],
+  express: [-2, -8, -6, 4, 2, 8, -7, -1, -5, -6, -8]
+};
+export function longer(steps, order = []) {
+  const parts = [[]];
+  for (const s of steps) { parts.at(-1).push(s); if (s.cp) parts.push([]); }
+  if (!order.length) return steps;
+  const flip = (s) => ({ ...s, side: -(s.side || 0), turn: -(s.turn || 0) });
+  return [
+    ...steps.slice(0, -1), { gap: 2.4, w: 3.4, l: 3.4, cp: true },
+    ...order.flatMap(n => n < 0 ? parts[-n - 1].map(flip) : parts[n - 1]), steps.at(-1)
+  ];
+}
+// Difficulty: platform size and the distance between platforms
+export const LEVELS = { easy: { name: 'Easy', size: 1.35, gap: 0.8 }, normal: { name: 'Medium', size: 1, gap: 1 }, hard: { name: 'Hard', size: 0.74, gap: 1.07 } };
+const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+const rookie = course('rookie', 'Rookie Run', 'Wide platforms, short jumps. Start here.',
+  { sky: 0x9fc4d8, start: 0x5d6b75, plat: [0xd9d2c0, 0xc8bfa8], cp: 0x4fb286, pad: 0xe8b04a, finish: 0xff6a3d }, [
+    { gap: 1.8, w: 3.4, l: 3 }, { gap: 2, w: 3.2, l: 3 }, { gap: 2.2, dy: 0.5, w: 3 }, { gap: 2.2, dy: 0.5, side: 1, w: 3 },
+    { gap: 2.4, w: 4, l: 4, cp: true, turn: 1 },
+    { gap: 2.2, dy: 0.6, w: 3 }, { gap: 2.4, dy: 0.6, side: -1, w: 2.8 }, { gap: 1.5, l: 7, w: 1.4 }, { gap: 2.4, w: 3, dy: -0.8 },
+    { gap: 2.2, w: 4, l: 4, cp: true, turn: -1 },
+    { gap: 1.6, l: 8, w: 3, hurdle: 0.9 }, { gap: 2.4, dy: 0.6 }, { gap: 2.4, dy: 0.6 }, { gap: 2.6, side: 1 },
+    { gap: 2.2, w: 3, l: 3, pad: 13 }, { gap: 2.4, dy: 2.6, w: 4.5, l: 4.5, cp: true },
+    { gap: 2.6 }, { gap: 2.6, side: -1 }, { gap: 2.6, dy: -0.6 }, { gap: 2.4, w: 4, l: 4, cp: true, turn: 1 },
+    { gap: 2, l: 6, w: 1.8 }, { gap: 2.4, dy: 0.5, w: 3 }, { gap: 2.4, dy: 0.5, w: 3, side: 1 }, { gap: 2.4, dy: 0.5, w: 3, side: -1 }, { gap: 1.6, l: 7, w: 3, hurdle: 0.9 },
+    { gap: 2.4, w: 4, l: 4, cp: true, turn: -1 },
+    { gap: 2.2, w: 3, l: 3, pad: 13 }, { gap: 2.4, dy: 2.6, w: 4, l: 4 }, { gap: 2.6, dy: -0.8, w: 3 }, { gap: 2.6, dy: -0.8, w: 3 }, { gap: 2.6, dy: -0.8, w: 3 },
+    { gap: 2.4, w: 4, l: 4, cp: true, turn: 1 },
+    { gap: 1.8, l: 6, w: 1.4 }, { gap: 2.4, side: 1.2, l: 5, w: 1.4 }, { gap: 2.4, side: -1.2, l: 5, w: 1.4 }, { gap: 2.6 }, { gap: 2.4, w: 6, l: 6 }
+  ]);
+
+const canyon = course('canyon', 'Canyon Hop', 'Longer gaps, beams and turns.',
+  { sky: 0xe0b48c, start: 0x7a4f38, plat: [0xb9774f, 0xa3643f, 0xc98b5e], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [
+    { gap: 2.6 }, { gap: 2.9, side: 0.8, w: 2 }, { gap: 2.9, side: -0.8, w: 2 }, { gap: 2.4, dy: 0.9, w: 2 }, { gap: 2.4, dy: 0.9, w: 2 },
+    { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn: -1 },
+    { gap: 1.8, l: 9, w: 0.7 }, { gap: 2.8, w: 1.8, l: 1.8 }, { gap: 3, w: 1.8, l: 1.8, side: 0.8 }, { gap: 3, w: 1.8, l: 1.8, side: -0.8 },
+    { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn: -1 },
+    { gap: 2.4, pad: 14, w: 2.6, l: 2.6 }, { gap: 2.6, dy: 3.4, w: 3.6, l: 3.6 }, { gap: 3.4, dy: -1.2 }, { gap: 3.4, dy: -1.2 },
+    { gap: 2.4, dy: 1, w: 2 }, { gap: 2.6, w: 3.4, l: 3.4, cp: true, turn: 1 },
+    { gap: 2, l: 6, w: 2.4, hurdle: 1 }, { gap: 3, w: 1.6, l: 1.6 }, { gap: 3, w: 1.6, l: 1.6, dy: 0.4 }, { gap: 3, w: 1.6, l: 1.6, dy: 0.4 },
+    { gap: 1.8, l: 7, w: 0.6 }, { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn: 1 },
+    { gap: 3, dy: -0.9, w: 2, l: 2 }, { gap: 3.2, dy: -0.9, w: 2, l: 2, side: 0.9 }, { gap: 3.2, dy: -0.9, w: 2, l: 2, side: -0.9 }, { gap: 2.4, pad: 13, w: 2.4, l: 2.4 }, { gap: 2.6, dy: 2.6, w: 3, l: 3 },
+    { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn: -1 },
+    { gap: 2.6, dy: 0.9, w: 1.8, l: 1.8 }, { gap: 2.6, dy: 0.9, w: 1.8, l: 1.8 }, { gap: 2.6, dy: 0.9, w: 1.8, l: 1.8 }, { gap: 2, l: 9, w: 0.6 }, { gap: 3, w: 1.6, l: 1.6 },
+    { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn: 1 },
+    { gap: 1.8, l: 6, w: 2.4, hurdle: 1 }, { gap: 2.4, l: 6, w: 2.4, hurdle: 1 }, { gap: 3, w: 1.6, l: 1.6, side: 1 }, { gap: 3, w: 1.6, l: 1.6, side: -1 }, { gap: 3, w: 6, l: 6 }
+  ]);
+
+const tower = course('tower', 'Sky Tower', 'A spiral climb. Falling hurts your time.',
+  { sky: 0x1d2433, start: 0x39435a, plat: [0x7487b0, 0x5f7199, 0x8d9dc2], cp: 0x4fb286, pad: 0xe8b04a, finish: 0xff6a3d }, rep(9, k => [
+    { gap: 2.5, dy: 0.7, w: 1.9, l: 1.9 }, { gap: 2.6, dy: 0.7, w: 1.8, l: 1.8 }, { gap: 2.6, dy: 0.7, w: 2.4, l: 2.4, turn: 1 },
+    { gap: 2.6, dy: 0.7, w: 1.8, l: 1.8 }, { gap: 2.7, dy: 0.6, w: 1.7, l: 1.7 }, { gap: 2.4, dy: 0.6, w: 3, l: 3, turn: 1, cp: true }
+  ]).flat().concat([{ gap: 2.6, dy: 0.6, w: 5, l: 5 }]));
+
+const gauntlet = course('gauntlet', 'Neon Gauntlet', 'Tiny platforms and the longest jumps. For experts.',
+  { sky: 0x131018, start: 0x2d2836, plat: [0xc7568a, 0x8b5bc4], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [
+    { gap: 3.3, w: 1.6, l: 1.6 }, { gap: 3.4, w: 1.4, l: 1.4, side: 0.7 }, { gap: 3.4, w: 1.4, l: 1.4, side: -0.7 }, { gap: 2.8, dy: 0.9, w: 1.3, l: 1.3 },
+    { gap: 2.8, dy: 0.9, w: 3, l: 3, cp: true, turn: 1 },
+    { gap: 1.6, l: 10, w: 0.45 }, { gap: 3.4, w: 1.2, l: 1.2 }, { gap: 3.5, w: 1.2, l: 1.2 }, { gap: 3.6, dy: -0.8, w: 1.2, l: 1.2 },
+    { gap: 3, w: 3, l: 3, cp: true, turn: 1 },
+    { gap: 2.6, pad: 15, w: 1.8, l: 1.8 }, { gap: 3.4, dy: 4, w: 1.8, l: 1.8, pad: 13 }, { gap: 3.4, dy: 2.6, w: 3, l: 3, cp: true, turn: -1 },
+    { gap: 3.8, dy: -1, w: 1.4, l: 1.4 }, { gap: 3.8, dy: -1, w: 1.4, l: 1.4 }, { gap: 2, l: 5, w: 1, hurdle: 1 }, { gap: 3.4, w: 1.2, l: 1.2, side: 0.8 },
+    { gap: 3.4, w: 1.2, l: 1.2, side: -0.8 }, { gap: 3, w: 3, l: 3, cp: true, turn: 1 },
+    { gap: 3.4, w: 1.1, l: 1.1 }, { gap: 3, dy: 0.8, w: 1.1, l: 1.1 }, { gap: 3, dy: 0.8, w: 1.1, l: 1.1 }, { gap: 1.8, l: 8, w: 0.4 }, { gap: 3.4, w: 1.2, l: 1.2 },
+    { gap: 3, w: 3, l: 3, cp: true, turn: -1 },
+    { gap: 4.2, dy: -1.8, w: 1.6, l: 1.6 }, { gap: 4.2, dy: -1.8, w: 1.6, l: 1.6 }, { gap: 2.6, pad: 15, w: 1.6, l: 1.6 }, { gap: 3.2, dy: 3.8, w: 1.6, l: 1.6 }, { gap: 3.6, w: 1.2, l: 1.2 },
+    { gap: 3, w: 3, l: 3, cp: true, turn: 1 },
+    { gap: 1.8, l: 5, w: 1, hurdle: 1 }, { gap: 3, l: 5, w: 1, hurdle: 1 }, { gap: 3.5, w: 1.1, l: 1.1, side: 0.6 }, { gap: 3.5, w: 1.1, l: 1.1, side: -0.6 }, { gap: 3.2, w: 5, l: 5 }
+  ]);
+
+const harbor = course('harbor', 'Harbor Run', 'Piers, crates and long beams over the water.',
+  { sky: 0x8fb9c4, start: 0x4d5a5f, plat: [0xb08a5c, 0x9c7748, 0xc49d6d], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [
+    { gap: 2.2, w: 3, l: 5 }, { gap: 2.4, w: 1.2, l: 6 }, { gap: 2.4, dy: 0.8, w: 2.2, l: 2.2 }, { gap: 2.4, dy: 0.8, w: 2.2, l: 2.2, side: 0.8 },
+    { gap: 2.6, dy: -1, w: 3.6, l: 3.6, cp: true, turn: -1 },
+    { gap: 1.8, l: 8, w: 2.6, hurdle: 1 }, { gap: 2.6, w: 1, l: 5 }, { gap: 2.7, side: 0.9, w: 2, l: 2 }, { gap: 2.7, side: -0.9, w: 2, l: 2 },
+    { gap: 2.4, w: 3.6, l: 3.6, cp: true, turn: 1 },
+    { gap: 2.2, pad: 13, w: 2.8, l: 2.8 }, { gap: 2.4, dy: 2.6, w: 4, l: 4 }, { gap: 2.8, dy: -0.8 }, { gap: 1.8, l: 9, w: 0.8 },
+    { gap: 2.4, w: 3.6, l: 3.6, cp: true, turn: 1 }, { gap: 2.6, dy: 0.7, w: 2, l: 2 }, { gap: 2.6, dy: 0.7, w: 2, l: 2 }, { gap: 2, w: 1, l: 7 }, { gap: 2.6, w: 2.2, l: 2.2, side: 1 },
+    { gap: 2.6, w: 3.6, l: 3.6, cp: true, turn: -1 },
+    { gap: 2, l: 6, w: 2.6, hurdle: 1 }, { gap: 2.4, l: 6, w: 2.6, hurdle: 1 }, { gap: 2.8, dy: -0.8, w: 2, l: 2 }, { gap: 2.8, dy: -0.8, w: 2, l: 2 }, { gap: 2.4, pad: 13, w: 2.6, l: 2.6 },
+    { gap: 2.6, dy: 2.6, w: 3.6, l: 3.6, cp: true, turn: 1 },
+    { gap: 2, w: 0.9, l: 8 }, { gap: 2.6, w: 0.9, l: 6, side: 0.8 }, { gap: 2.6, w: 0.9, l: 6, side: -0.8 }, { gap: 2.6, dy: 0.8, w: 2, l: 2 }, { gap: 2.8, w: 6, l: 6 }
+  ]);
+
+const frost = course('frost', 'Frost Ridge', 'A quick zigzag of small turns.',
+  { sky: 0xc9dce8, start: 0x71838f, plat: [0xe6eef3, 0xcfdde6], cp: 0x3f9fc4, pad: 0xf0c24a, finish: 0xff6a3d }, [1, -1, 1, -1, 1, -1, 1, -1, 1, -1].map((turn, k) => [
+    { gap: 2.6, dy: 0.5, w: 2, l: 2 }, { gap: 2.7, side: 0.9 * turn, w: 1.9, l: 1.9 }, { gap: 2.8, dy: k % 2 ? 0.8 : -0.6, w: 1.8, l: 1.8 }, { gap: 2.6, w: 3, l: 3, turn, cp: true }
+  ]).flat().concat([{ gap: 1.8, l: 8, w: 0.6 }, { gap: 2.8, w: 5, l: 5 }]));
+
+const launch = course('launch', 'Launch Pads', 'Pad after pad, high above the ground.',
+  { sky: 0x2b2440, start: 0x3d3558, plat: [0x7d6bb8, 0x9582cf], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, 1, -1, 1, -1, 1].map((turn) => [
+    { gap: 2.4, pad: 13, w: 3, l: 3 }, { gap: 2.6, dy: 2.6, w: 3, l: 3 }, { gap: 3, w: 2, l: 2 }, { gap: 2.4, pad: 15, w: 2.6, l: 2.6 }, { gap: 3, dy: 3.8, w: 3.6, l: 3.6, cp: true, turn }
+  ]).flat().concat([{ gap: 3, dy: -0.8, w: 2, l: 2 }, { gap: 3, dy: -0.8, w: 2, l: 2 }, { gap: 2.8, w: 6, l: 6 }]));
+
+const tightrope = course('tightrope', 'Tightrope', 'Beams as thin as your boots. Keep walking.',
+  { sky: 0x35495c, start: 0x4a5a6b, plat: [0xc9a25c, 0xb58d47], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, -1, 1, -1, 1, -1].map((turn, k) => [
+    { gap: 1.6, l: 9, w: 0.7 - k * 0.05 }, { gap: 2.2, l: 6, w: 0.6, side: 0.7 * turn }, { gap: 2.2, l: 6, w: 0.6, side: -0.7 * turn }, { gap: 2.4, l: 5, w: 0.55, dy: k % 2 ? -0.7 : 0.7 }, { gap: 2.4, w: 3, l: 3, cp: true, turn }
+  ]).flat().concat([{ gap: 1.6, l: 14, w: 0.4 }, { gap: 2.4, w: 5, l: 5 }]));
+
+const hurdles = course('hurdles', 'Hurdle Road', 'Run, jump the wall, run again.',
+  { sky: 0xd8b7a0, start: 0x8a4a3c, plat: [0xe0d3c0, 0xcdbca4], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, -1, 1, -1, 1].map((turn, k) => [
+    { gap: 1.8, l: 7, w: 3, hurdle: 0.9 }, { gap: 2.4, l: 6, w: 2.6, hurdle: 1 }, { gap: 2.8, w: 2, l: 2 }, { gap: 2.2, l: 5, w: 2.2, hurdle: 1, dy: 0.5 }, { gap: 2.2, l: 5, w: 2.2, hurdle: 1, dy: k % 2 ? -0.5 : 0.5 }, { gap: 2.6, w: 3.4, l: 3.4, cp: true, turn }
+  ]).flat().concat([{ gap: 1.8, l: 10, w: 2.4, hurdle: 1.1 }, { gap: 2.6, w: 6, l: 6 }]));
+
+const downhill = course('downhill', 'Free Fall', 'All the way down, with leaps twice as long.',
+  { sky: 0x86b3a1, start: 0x3f5f52, plat: [0xd6cf9a, 0xbdb67f], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, -1, 1, -1, 1, -1].map((turn, k) => [
+    { gap: 4.2, dy: -1.8, w: 2.6, l: 2.6 }, { gap: 4.6, dy: -2.4, w: 2.4, l: 2.4, side: 0.8 * turn }, { gap: 4.6, dy: -2.4, w: 2.4, l: 2.4 }, { gap: 1.8, l: 7, w: 1 }, { gap: 5, dy: -3, w: 2.8, l: 2.8 }, { gap: 4, dy: -1.6, w: 3.6, l: 3.6, cp: true, turn }
+  ]).flat().concat([{ gap: 5.2, dy: -3.4, w: 3, l: 3 }, { gap: 4.6, dy: -2.4, w: 6, l: 6 }]));
+
+const stones = course('stones', 'Stepping Stones', 'Many small stones, left, right, left.',
+  { sky: 0xa8c8b4, start: 0x55685c, plat: [0x8f9c94, 0x7a877f, 0xa3b0a8], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, -1, 1, -1, 1, -1].map((turn, k) => [
+    ...rep(7, i => ({ gap: 2.2 + (i % 3) * 0.3, w: 1.5, l: 1.5, side: (i % 2 ? 1 : -1) * (i ? 1.4 : 0.7), dy: [0, 0.4, 0, -0.4][(i + k) % 4] })), { gap: 2.4, w: 3, l: 3, cp: true, turn }
+  ]).flat().concat([{ gap: 2.6, w: 1.4, l: 1.4 }, { gap: 2.6, w: 5, l: 5 }]));
+
+const marathon = course('marathon', 'Marathon', 'A long one with a bit of everything.',
+  { sky: 0x26303f, start: 0x35445a, plat: [0x5fa3a8, 0x4b8a90, 0x79b8bc], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d }, [1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1].map((turn, k) => [
+    ...[
+      [{ gap: 2.6 }, { gap: 2.8, side: 1, w: 2, l: 2 }, { gap: 2.8, side: -1, w: 2, l: 2 }, { gap: 2.6, dy: 0.8, w: 2, l: 2 }, { gap: 2.6, dy: 0.8, w: 2, l: 2 }],
+      [{ gap: 1.8, l: 8, w: 0.8 }, { gap: 2.4, l: 6, w: 0.7, side: 0.8 }, { gap: 2.6, w: 2, l: 2 }, { gap: 2, l: 6, w: 2.4, hurdle: 1 }, { gap: 2.8, w: 2, l: 2 }],
+      [{ gap: 2.4, pad: 13, w: 2.6, l: 2.6 }, { gap: 2.6, dy: 2.6, w: 3, l: 3 }, { gap: 3, w: 1.8, l: 1.8 }, { gap: 3, w: 1.6, l: 1.6 }, { gap: 1.8, l: 6, w: 0.7 }],
+      [{ gap: 4, dy: -1.8, w: 2.4, l: 2.4 }, { gap: 4.4, dy: -2.2, w: 2.4, l: 2.4 }, { gap: 1.8, l: 5, w: 2.2, hurdle: 1 }, { gap: 3, w: 1.6, l: 1.6, side: 0.9 }, { gap: 3, w: 1.6, l: 1.6, side: -0.9 }]
+    ][k % 4], { gap: 2.6, w: 3.4, l: 3.4, cp: true, turn }
+  ]).flat().concat([{ gap: 3, w: 1.6, l: 1.6 }, { gap: 2.8, w: 7, l: 7 }]));
+
+const cliffs = course('cliffs', 'Cliff Steps', 'Straight up the rock face, one ledge at a time.',
+  { sky: 0xb9a78f, start: 0x5e4c3f, plat: [0x9c8570, 0x87705c, 0xb09a84], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d },
+  rep(12, k => [
+    { gap: 2.2, dy: 1, w: 2, l: 2 }, { gap: 2.1, dy: 1, w: 1.8, l: 1.8, side: k % 2 ? 0.8 : -0.8 }, { gap: 2.2, dy: 0.9, w: 2.6, l: 1.6 }, { gap: 1.6, l: 5, w: 0.8 }, { gap: 2.2, dy: 1, w: 3, l: 3, cp: true, turn: k % 4 < 2 ? 1 : -1 }
+  ]).flat().concat([{ gap: 2.2, dy: 0.9, w: 5, l: 5 }]));
+
+const skyline = course('skyline', 'Rooftop Run', 'Big roofs, low walls and long leaps between buildings.',
+  { sky: 0xe3a27c, start: 0x4a4350, plat: [0x6d6472, 0x7d7280, 0x5c5563], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d },
+  rep(9, k => [
+    { gap: 2.8, l: 8, w: 6, hurdle: 1 }, { gap: 3.4, l: 6, w: 5, dy: -0.8 }, { gap: 3, l: 5, w: 4, dy: 0.7, hurdle: 0.9 }, { gap: 1.8, l: 7, w: 0.8 },
+    ...(k % 3 === 1 ? [{ gap: 2, l: 3, w: 3, pad: 14 }, { gap: 2.8, l: 6, w: 5, dy: 3.2 }] : [{ gap: 3.2, l: 5, w: 5 }]),
+    { gap: 3, l: 5, w: 5, cp: true, turn: [1, -1, -1, 1][k % 4] }
+  ]).flat().concat([{ gap: 3.4, dy: -1, w: 8, l: 8 }]));
+
+const helix = course('helix', 'Downward Spiral', 'Round and round, always lower.',
+  { sky: 0x24323a, start: 0x35505a, plat: [0x4e8f9c, 0x3f7b88, 0x63a5b2], cp: 0xe0b354, pad: 0xf0d060, finish: 0xff6a3d },
+  rep(16, k => [
+    { gap: 3.2, dy: -0.9, w: 2, l: 2 }, { gap: 3.2, dy: -0.9, w: 1.8, l: 1.8, side: k % 2 ? 0.6 : -0.6 }, k % 3 ? { gap: 3.4, dy: -1.1, w: 1.8, l: 1.8 } : { gap: 2, dy: -0.9, l: 4, w: 0.8 }, { gap: 3, dy: -0.8, w: 3, l: 3, turn: 1, cp: k % 2 === 1 }
+  ]).flat().concat([{ gap: 3.4, dy: -1.2, w: 6, l: 6 }]));
+
+const slalom = course('slalom', 'Slalom', 'Swing left and right without losing speed.',
+  { sky: 0xb7d3dd, start: 0x4c6470, plat: [0xf0ece2, 0xd86a55], cp: 0x3f9fc4, pad: 0xf0c24a, finish: 0xff6a3d },
+  [1, -1, 1, -1, 1, -1, 1, -1, 1].map((turn, k) => [
+    ...rep(6, i => ({ gap: 1.9 + (k % 3) * 0.1, w: 1.5, l: 2, side: (i % 2 ? 2 : -2) * (i ? 1 : 0.5) })), { gap: 2.2, w: 3.2, l: 3.2, cp: true, turn }
+  ]).flat().concat([{ gap: 2.4, w: 1.4, l: 1.4 }, { gap: 2.6, w: 6, l: 6 }]));
+
+const express = course('express', 'Pad Express', 'Pads that throw you onto the next pad.',
+  { sky: 0x322638, start: 0x4a3854, plat: [0xb06fa8, 0x965a90], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d },
+  [1, -1, -1, 1, 1, -1, -1, 1].map((turn, k) => [
+    { gap: 2.2, pad: 13, w: 2.8, l: 2.8 }, { gap: 2.8, dy: 2.4, pad: 13, w: 2.8, l: 2.8 }, { gap: 2.8, dy: 2.4, w: 3, l: 3 }, { gap: 4.4, dy: -2.2, w: 2.6, l: 2.6 }, k % 2 ? { gap: 1.8, l: 7, w: 0.7 } : { gap: 1.8, l: 6, w: 2.4, hurdle: 1 },
+    { gap: 4.4, dy: -2, w: 2.4, l: 2.4 }, { gap: 2.8, w: 3.4, l: 3.4, cp: true, turn }
+  ]).flat().concat([{ gap: 2.2, pad: 15, w: 2.8, l: 2.8 }, { gap: 3, dy: 3.8, w: 3.4, l: 3.4 }, { gap: 2.8, w: 6, l: 6 }]));
+
+const ultra = course('ultra', 'Ultra Marathon', 'More than 240 jumps. Bring patience.',
+  { sky: 0x3a2c2c, start: 0x54403c, plat: [0xc98f62, 0xb27a4f, 0xdba678], cp: 0x4fb286, pad: 0xf0d060, finish: 0xff6a3d },
+  rep(28, k => [
+    ...[
+      [{ gap: 2.8, w: 2, l: 2, side: 0.8 }, { gap: 2.8, w: 2, l: 2, side: -0.8 }, { gap: 2.4, dy: 0.9, w: 2, l: 2 }, { gap: 2.4, dy: 0.9, w: 2, l: 2 }, { gap: 3, w: 1.8, l: 1.8 }],
+      [{ gap: 1.8, l: 6, w: 2.4, hurdle: 1 }, { gap: 2.4, l: 6, w: 2.4, hurdle: 1 }, { gap: 1.8, l: 8, w: 0.7 }, { gap: 2.8, w: 1.8, l: 1.8 }, { gap: 3, w: 1.8, l: 1.8 }],
+      [{ gap: 2.4, pad: 13, w: 2.6, l: 2.6 }, { gap: 2.6, dy: 2.6, w: 3, l: 3 }, { gap: 3, w: 1.7, l: 1.7, side: 0.8 }, { gap: 3, w: 1.7, l: 1.7, side: -0.8 }, { gap: 1.8, l: 6, w: 0.6 }],
+      [{ gap: 4.2, dy: -2, w: 2.4, l: 2.4 }, { gap: 4.4, dy: -2.2, w: 2.4, l: 2.4 }, { gap: 2.2, w: 1.5, l: 1.5, side: 1.4 }, { gap: 2.2, w: 1.5, l: 1.5, side: -1.4 }, { gap: 2.4, w: 1.5, l: 1.5, side: 1.2 }]
+    ][(k * 3) % 4], { gap: 2.6, w: 3.4, l: 3.4, cp: true, turn: k % 2 ? -1 : 1 }
+  ]).flat().concat([{ gap: 3, w: 1.6, l: 1.6 }, { gap: 2.8, w: 8, l: 8 }]));
+
+// ---------- arenas ----------
+const PVP = ['duel', 'ffa', 'tdm', 'coop', 'gungame', 'sniper', 'koth'];
+const SMALL = ['duel', 'ffa', 'coop', 'gungame', 'sniper'];
+
+const depot = {
+  id: 'depot', name: 'Depot', desc: 'Containers, crates and a raised middle.', modes: PVP, sky: 0xb7c3c9,
+  boxes: [
+    ...room(46, 34, 6, 0x6d7378, 0x8f979c, 3),
+    box(0, 0, 0, 10, 2, 6, 0x4f6f86),
+    ...stairs(-7.4, 0, 1, 0, 4, 3, 0x9aa4aa), ...stairs(7.4, 0, -1, 0, 4, 3, 0x9aa4aa),
+    ...mirror([
+      box(-12, 0, -9, 3, 3, 9, 0xb0563f), box(-6, 0, -11, 1.6, 1.6, 1.6, 0xb59664), box(-4.3, 0, -11, 1.6, 1.6, 1.6, 0xa88a5a),
+      box(-5.2, 1.6, -11, 1.4, 1.4, 1.4, 0xc0a06c), box(4, 0, -9, 7, 1.2, 1, 0x9aa4aa), box(-15, 0, 4, 1, 3, 8, 0x8f979c),
+      box(-18, 0, -3, 1.8, 1.8, 1.8, 0xb59664), box(14, 0, -12, 1.8, 1.8, 1.8, 0xb59664), box(-9, 0, 7.5, 5, 1.2, 1, 0x9aa4aa)
+    ])
+  ],
+  watch: watchSpots(17.5, 3),
+  spawns: mirrorSpawns([[-21, 0, -14, -Math.PI / 2], [-21, 0, 0, -Math.PI / 2], [-21, 0, 13, -Math.PI / 2], [-18, 0, 9, -Math.PI / 2], [-9, 0, -15, Math.PI], [2, 0, -15, Math.PI]]),
+  zone: { x: 0, y: 2, z: 0, r: 3.2 }
+};
+
+const courtyard = {
+  id: 'courtyard', name: 'Courtyard', desc: 'Open middle with pillars and two balconies.', modes: PVP, sky: 0xa9cbe0,
+  boxes: [
+    ...room(40, 40, 7, 0xb8a888, 0xcdbb96, 4),
+    box(0, 0, 0, 3, 1, 3, 0x7f9aa3),
+    ...mirror([
+      box(-6, 0, -6, 1.6, 5, 1.6, 0xd9c9a4), box(6, 0, -6, 1.6, 5, 1.6, 0xd9c9a4),
+      box(0, 0, -17.5, 16, 2.4, 5, 0xa89470), ...stairs(-11.6, -17.5, 1, 0, 6, 4, 0xbfae88), ...stairs(11.6, -17.5, -1, 0, 6, 4, 0xbfae88),
+      box(-3, 2.4, -15.3, 4, 0.9, 0.5, 0x8d7a58), box(4, 2.4, -15.3, 4, 0.9, 0.5, 0x8d7a58),
+      box(-14, 0, -5, 6, 1.2, 1, 0x9c8a66), box(-12, 0, 3, 1, 3, 7, 0xc2b08a), box(13, 0, -9, 2, 1.6, 2, 0x9c7a50)
+    ])
+  ],
+  watch: watchSpots(20.5, 4),
+  spawns: mirrorSpawns([[-17, 0, -11, Math.PI], [17, 0, -11, Math.PI], [0, 2.4, -18.5, Math.PI], [-6, 2.4, -18.5, Math.PI], [6, 2.4, -18.5, Math.PI], [-18, 0, -2, -Math.PI / 2]]),
+  zone: { x: 0, y: 0, z: 0, r: 4.5 }
+};
+
+const rooftops = {
+  id: 'rooftops', name: 'Rooftops', desc: 'Jump between roofs. Do not look down.', modes: PVP, sky: 0x6f86a8, killY: -9,
+  boxes: [
+    box(0, -3, 0, 12, 3, 12, 0x7d8894), box(0, 0, 0, 2, 1.2, 2, 0x4f5a66),
+    ...viewing(30, 22, 3, 3.6),
+    ...mirror([
+      box(-14, -3, 0, 10, 3, 14, 0x9a6f5c), box(-7.5, -0.4, 0, 3.4, 0.4, 2, 0xb8bfc6),
+      box(-2, -3, -14, 14, 3.8, 9, 0x6c7f72), box(2, -0.4, -7.8, 2, 0.4, 4, 0xb8bfc6),
+      box(-13, 0, -5, 2, 1.6, 2, 0x5d6771), box(-17, 0, 3, 3, 1.2, 1, 0x5d6771), box(-11, 0, 4, 1, 2.6, 3, 0x5d6771),
+      box(-5, 0.8, -14, 1.4, 2.4, 3, 0x4f5a66), box(1.5, 0.8, -15.5, 3, 1.2, 1, 0x4f5a66),
+      box(-11.5, -0.6, -9.2, 2.4, 0.6, 2.4, 0xe8b04a, { pad: 11 }), box(3.5, 0, 4.5, 3, 1.1, 1, 0x4f5a66)
+    ])
+  ],
+  watch: watchSpots(22, 3),
+  spawns: mirrorSpawns([[-17, 0, -5, -Math.PI / 2], [-17, 0, 6, -Math.PI / 2], [-14, 0, 1.2, -Math.PI / 2], [-7.5, 0.8, -16, Math.PI], [3.5, 0.8, -17, Math.PI], [-1.5, 0.8, -12, Math.PI]]),
+  zone: { x: 0, y: 0, z: 0, r: 4.5 }
+};
+
+// ---------- 1v1 ----------
+const crates = {
+  id: 'crates', name: 'Crate Yard', desc: 'Small and fast. Cover everywhere.', modes: SMALL, sky: 0xb9c4bd,
+  boxes: [
+    ...room(26, 18, 5, 0x767d74, 0x98a095, 2.4),
+    box(0, 0, 0, 1.2, 2.6, 6, 0x8a6a45),
+    ...mirror([box(-5, 0, -5, 1.8, 1.8, 1.8, 0xb59664), box(-5, 0, 2.5, 4, 1.1, 1, 0xa88a5a), box(-1.5, 0, -7, 2, 1.2, 1.4, 0xb59664), box(-8.5, 0, 5.5, 1.6, 1.6, 1.6, 0xc0a06c)])
+  ],
+  watch: watchSpots(9.5, 2.4),
+  spawns: mirrorSpawns([[-12, 0, 0, -Math.PI / 2], [-12, 0, -7, -Math.PI / 2], [-12, 0, 7.5, -Math.PI / 2], [-12, 0, -3.5, -Math.PI / 2]])
+};
+const skybridge = {
+  id: 'skybridge', name: 'Skybridge', desc: 'Two islands, one bridge, a long fall.', modes: SMALL, sky: 0x8fb4d6, killY: -8,
+  boxes: [
+    ...viewing(24, 10, 1.5, 3.6),
+    box(0, -0.6, 0, 14, 0.6, 2.6, 0xc9ced4), box(0, 0, 0, 1, 1.4, 1.2, 0x8d97a1),
+    ...mirror([
+      box(-11.5, -2, 0, 9, 2, 13, 0x7b8f6e), box(-9, 0, -3.5, 1, 1.3, 3, 0x8d97a1), box(-12.5, 0, 3.5, 2, 2.2, 1.2, 0x8d97a1),
+      box(-4.6, -0.6, -5, 2, 0.6, 2, 0xb8a35f), box(0, -0.6, -5.6, 2.4, 0.6, 2, 0xb8a35f), box(4.6, -0.6, -5, 2, 0.6, 2, 0xb8a35f)
+    ])
+  ],
+  watch: watchSpots(10, 1.5),
+  spawns: mirrorSpawns([[-14.5, 0, 0, -Math.PI / 2], [-14, 0, -5, -Math.PI / 2], [-14.5, 0, 5.5, -Math.PI / 2], [-14.5, 0, -2.5, -Math.PI / 2]])
+};
+const columns = {
+  id: 'columns', name: 'Columns', desc: 'A grid of pillars. Peek carefully.', modes: SMALL, sky: 0xc4b8cf,
+  boxes: [
+    ...room(24, 24, 6, 0x80798c, 0xa29bb0, 2.6),
+    ...[-6, 0, 6].flatMap(x => [-6, 0, 6].map(z => box(x, 0, z, 1.4, 6, 1.4, 0xc9c1d6))),
+    ...mirror([box(-3, 0, -9, 3, 1.1, 0.8, 0x6b6478), box(-9, 0, 3, 0.8, 1.1, 3, 0x6b6478)])
+  ],
+  watch: watchSpots(12.5, 2.6),
+  spawns: mirrorSpawns([[-11, 0, -11, -Math.PI * 0.75], [0, 0, -11, Math.PI], [11, 0, -11, Math.PI * 0.75], [-4, 0, -11, Math.PI]])
+};
+
+const pit = {
+  id: 'pit', name: 'The Pit', desc: 'A sunken ring with ramps on both sides.', modes: PVP, sky: 0x8a9aa8,
+  boxes: [
+    ...room(34, 26, 7, 0x565c63, 0x7b838b, 4),
+    box(0, 0, 0, 2, 2.4, 5, 0xc26a3f),
+    ...mirror([
+      box(-13.5, 0, 0, 7, 1.6, 10, 0x87909a), ...stairs(-7.9, 0, -1, 0, 4, 4, 0x9da6af), box(-10.4, 1.6, -3.4, 0.6, 1.1, 3, 0x5f6770), box(-10.4, 1.6, 3.4, 0.6, 1.1, 3, 0x5f6770),
+      box(-4, 0, -7.5, 5, 1.3, 1, 0xc26a3f), box(-9, 0, -9.5, 2, 2, 2, 0x9c5636), box(4, 0, -5, 1.6, 2.6, 1.6, 0x9c5636)
+    ])
+  ],
+  watch: watchSpots(13.5, 4),
+  spawns: mirrorSpawns([[-15.5, 0, -10.5, -Math.PI / 2], [-15.5, 1.6, 0, -Math.PI / 2], [-15.5, 0, 9, -Math.PI / 2], [-12, 0, 11, -Math.PI / 2], [-13, 0, -7.5, -Math.PI / 2]]),
+  zone: { x: 0, y: 0, z: 0, r: 4.5 }
+};
+const lanes = {
+  id: 'lanes', name: 'Three Lanes', desc: 'Long lanes with doors between them. Made for teams.', modes: PVP, sky: 0xb4c2a8,
+  boxes: [
+    ...room(48, 24, 6, 0x7d8574, 0xa4ad98, 3.2),
+    box(0, 0, 0, 3, 1.3, 1.6, 0xb59664),
+    ...mirror([
+      // wall between two lanes, with three doors
+      box(-14, 0, -4, 6, 4, 0.8, 0x8d9782), box(-4.5, 0, -4, 7, 4, 0.8, 0x8d9782), box(5.5, 0, -4, 7, 4, 0.8, 0x8d9782), box(14.5, 0, -4, 5, 4, 0.8, 0x8d9782),
+      box(-9, 0, -8.5, 1.8, 1.8, 1.8, 0xb59664), box(2, 0, -7, 1, 1.3, 3, 0xa88a5a), box(8, 0, -9.6, 1.8, 1.8, 1.8, 0xb59664), box(-10, 0, 1.6, 1, 1.3, 2.6, 0xa88a5a),
+      box(-18.5, 0, 0, 1, 2.4, 3.4, 0x8d9782)
+    ])
+  ],
+  watch: watchSpots(12.5, 3.2),
+  spawns: mirrorSpawns([[-22, 0, -8, -Math.PI / 2], [-22, 0, 0, -Math.PI / 2], [-22, 0, 8, -Math.PI / 2], [-20.5, 0, 4, -Math.PI / 2], [-20.5, 0, -4, -Math.PI / 2]]),
+  zone: { x: 0, y: 0, z: 0, r: 3.6 }
+};
+const temple = {
+  id: 'temple', name: 'Sunken Temple', desc: 'A stepped altar in the middle and halls around it.', modes: PVP, sky: 0xd9c7a0,
+  boxes: [
+    ...room(32, 32, 7, 0x9c8f74, 0xbcae90, 3.6),
+    box(0, 0, 0, 9, 0.4, 9, 0xb5a582), box(0, 0.4, 0, 7, 0.4, 7, 0xc2b28e), box(0, 0.8, 0, 5, 0.4, 5, 0xcfc09b), box(0, 1.2, 0, 1.4, 2.2, 1.4, 0x5f8f86),
+    ...mirror([
+      box(-9, 0, -9, 1.6, 5, 1.6, 0xd6c8a4), box(9, 0, -9, 1.6, 5, 1.6, 0xd6c8a4), box(0, 0, -10, 8, 1.3, 0.9, 0xa8987a),
+      box(-11, 0, 0, 0.9, 3, 6, 0xa8987a), box(-6.5, 0, -12.5, 0.9, 2.6, 4, 0xa8987a), box(-13, 0, 6.5, 2, 1.2, 0.9, 0x8d7f64)
+    ])
+  ],
+  watch: watchSpots(16.5, 3.6),
+  spawns: mirrorSpawns([[-14, 0, -14, -Math.PI * 0.75], [0, 0, -14, Math.PI], [14, 0, -13, Math.PI * 0.75], [-3.5, 0, -14, Math.PI], [4, 0, -14, Math.PI]]),
+  zone: { x: 0, y: 0.8, z: 0, r: 4.6 }
+};
+const gallery = {
+  id: 'gallery', name: 'Glass Gallery', desc: 'One straight hall under the spectators. Pure aim.', modes: SMALL, sky: 0xaab6c4,
+  boxes: [
+    ...room(32, 12, 6, 0x5d6672, 0x8894a2, 2.4),
+    ...mirror([box(-9, 0, -2.5, 1, 2.6, 3, 0x3f7f94), box(-4.5, 0, 2.6, 1, 1.3, 3, 0x4d93a9), box(-1.2, 0, -4.2, 1, 2.6, 2.4, 0x3f7f94)])
+  ],
+  watch: watchSpots(6.5, 2.4),
+  spawns: mirrorSpawns([[-14.5, 0, 0, -Math.PI / 2], [-14.5, 0, -4, -Math.PI / 2], [-14.5, 0, 4, -Math.PI / 2], [-12.5, 0, 2, -Math.PI / 2]])
+};
+
+// ---------- aim race ----------
+const rangeSpawns = [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5].flatMap(x => [[x, 0, 9, 0], [x, 0, 11.5, 0]]);
+const range = {
+  id: 'range', name: 'Shooting Range', desc: 'Flat wall of targets.', modes: ['aimrace'], sky: 0x2a2d33,
+  boxes: [...room(22, 28, 9, 0x4a4e55, 0x5a5f67), box(0, 0, 6, 22, 1, 0.5, 0x8d97a1)],
+  spawns: rangeSpawns, targets: { x: [-8, 8], y: [1.6, 6.5], z: [-11, -9], r: 0.45 }
+};
+const deeprange = {
+  id: 'deeprange', name: 'Deep Range', desc: 'Small targets at mixed distances.', modes: ['aimrace'], sky: 0x20262b,
+  boxes: [...room(26, 48, 10, 0x465049, 0x56625a), box(0, 0, 6, 26, 1, 0.5, 0x97a18d)],
+  spawns: rangeSpawns, targets: { x: [-10, 10], y: [1.4, 7.5], z: [-22, -4], r: 0.4 }
+};
+
+// ---------- training together ----------
+// `dummies`: where practice bots stroll, [x, y, z, how far they go to each side]
+const grounds = {
+  id: 'grounds', name: 'Training Hall', desc: 'Target wall, bot pit and a jump corner in one hall.', modes: ['training'], sky: 0x23272e,
+  boxes: [
+    ...room(48, 44, 11, 0x474d56, 0x5c6470),
+    box(-12, 0, -9, 22, 1, 0.5, 0x8d97a1), box(0, 0, -15.5, 0.8, 7, 13, 0x5c6470),                       // range on the left, bots on the right
+    box(12, 0, -9, 22, 1, 0.5, 0xb0563f), box(7, 0, -15, 2, 1.2, 1, 0xb59664), box(16, 0, -17, 2, 1.2, 1, 0xb59664),
+    // jump corner: a climb and a line of beams
+    box(-20, 0, 12, 4, 0.9, 4, 0x7487b0), box(-14.6, 0, 12, 2.4, 1.8, 2.4, 0x5f7199), box(-10, 0, 12, 2, 2.7, 2, 0x7487b0), box(-5.6, 0, 12, 1.6, 3.4, 1.6, 0x5f7199),
+    box(0, 3, 12, 5, 0.4, 0.8, 0x8d9dc2), box(5.6, 0, 12, 2, 3.8, 2, 0x7487b0), box(10.4, 0, 12, 1.6, 4.4, 1.6, 0x5f7199), box(15.4, 0, 12, 3, 5, 3, 0xff6a3d),
+    box(20, 0, 17, 2.4, 0.3, 2.4, 0xe8b04a, { pad: 15 }), box(14, 0, 18, 4, 5, 3, 0xff6a3d), box(-20, 0, 18, 3, 1, 3, 0x7487b0), box(-15.4, 0.8, 18, 3, 0.5, 0.7, 0x8d9dc2), box(-10.4, 0.8, 18, 3, 0.5, 0.7, 0x8d9dc2), box(-5.2, 0, 18, 3, 2, 3, 0x7487b0)
+  ],
+  spawns: [2, -1.5].flatMap(z => [-2.5, 2.5, -7.5, 7.5, -12.5, 12.5].map(x => [x, 0, z, 0])),
+  targets: { x: [-21, -3], y: [1.6, 7.5], z: [-20.5, -17], r: 0.45 },
+  dummies: [[7, 0, -18, 4], [16, 0, -13, 4], [12, 0, -20, 6], [18, 0, -19, 3], [6, 0, -12, 3], [19, 0, -11, 2.5], [12, 0, -16, 5], [10, 0, -12.5, 4]]
+};
+const longfield = {
+  id: 'longfield', name: 'Long Field', desc: 'Far targets and bots from 10 to 45 metres.', modes: ['training'], sky: 0x9db7c4,
+  boxes: [
+    ...room(44, 70, 12, 0x66735f, 0x84917c),
+    box(0, 0, 21, 44, 1, 0.5, 0x9aa58f), box(-14, 0, 8, 3, 1.4, 1.2, 0xb59664), box(12, 0, 2, 3, 1.4, 1.2, 0xb59664), box(0, 0, -6, 6, 1.4, 1.2, 0xb59664),
+    box(-15, 0, -18, 8, 2, 5, 0x9a8f6c), box(14, 0, -22, 9, 3, 5, 0x9a8f6c)
+  ],
+  spawns: [24, 28].flatMap(z => [-2.5, 2.5, -7.5, 7.5, -12.5, 12.5].map(x => [x, 0, z, 0])),
+  targets: { x: [-19, 19], y: [3.5, 9], z: [-32, 4], r: 0.5 },
+  dummies: [[-8, 0, 10, 4], [8, 0, 7, 5], [0, 0, -1, 8], [-15, 2, -18, 3], [14, 3, -22, 3.5], [0, 0, -14, 7], [-6, 0, -28, 8], [8, 0, 13, 6]]
+};
+
+export const MAPS = Object.fromEntries(
+  [crates, skybridge, columns, gallery, pit, temple, lanes, depot, courtyard, rooftops,
+    rookie, harbor, frost, hurdles, slalom, stones, downhill, helix, skyline, canyon, launch, express, cliffs, tightrope, tower, gauntlet, marathon, ultra, range, deeprange, grounds, longfield].map(m => [m.id, m]));
+
+// The same course, easier or harder. Built once, then always the same object
+const built = {};
+export const courseMap = (id, level = 'normal') => level === 'normal' || !MAPS[id].src ? MAPS[id] : built[id + level] ??= build(MAPS[id].src, level);
+
+export const mapsFor = (mode) => Object.values(MAPS).filter(m => m.modes.includes(mode));

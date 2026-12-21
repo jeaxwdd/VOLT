@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import { WEAPON_DEFINITIONS } from './WeaponDefinitions.js';
 import { WeaponMeshBuilder } from './WeaponMeshBuilder.js';
+import { Recoil } from './Recoil.js';
 import { soundManager } from '../audio/SoundEngine.js';
+import { settingsManager } from '../core/SettingsManager.js';
+
+const _offE = new THREE.Euler(0, 0, 0, 'YXZ');
+const _offQ = new THREE.Quaternion();
+const _raycaster = new THREE.Raycaster();
+const _center = new THREE.Vector2(0, 0);
+const DEG = Math.PI / 180;
+const GUN_VIEW = Math.tan(60 * DEG / 2);
 
 export class WeaponController {
   constructor(camera, scene, particleSystem) {
@@ -12,6 +21,7 @@ export class WeaponController {
     this.currentWeaponId = 'ak47';
     this.currentDef = WEAPON_DEFINITIONS.ak47;
     this.weaponMesh = null;
+    this.meshes = {}; // weapon id -> model
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
 
@@ -36,16 +46,20 @@ export class WeaponController {
     this.isTriggerDown = false;
     this.isAds = false; // Aim Down Sights (Right click)
     this.infiniteAmmo = false; // Toggled with C key
+    this.disabled = false;     // Online: dead, frozen, watching
+    this.fairRecoil = false;   // Online fights: recoil cannot be turned off or down
 
     // Recoil and sway
-    this.recoilPitch = 0; // Vertical climb
-    this.recoilYaw = 0;   // Horizontal kick
+    this.recoil = new Recoil();
+    this.moveSpread = 0;  // Degrees, set by online fights: running and jumping cost accuracy
     this.currentSway = new THREE.Vector2(0, 0);
     this.targetSway = new THREE.Vector2(0, 0);
 
-    // Gun kickback animation
-    this.gunRecoilOffset = new THREE.Vector3(0, 0, 0);
-    this.gunRecoilRot = new THREE.Vector3(0, 0, 0);
+    // Gun kickback animation: a damped spring, pushed by every shot
+    this.kick = 0;
+    this.kickSpeed = 0;
+    this.kickRoll = 0;
+    this.hip = 1; // 1 = held at the hip, 0 = aiming down the sights
 
     // Callbacks
     this.onAmmoChange = null;
@@ -61,34 +75,33 @@ export class WeaponController {
     this.currentDef = WEAPON_DEFINITIONS[weaponId];
     this.currentAmmo = this.currentDef.magSize;
     this.isReloading = false;
+    this.recoil.heat = 0;
 
-    // Remove existing weapon mesh (materials are left to GC so their shader
-    // programs stay cached for the next weapon)
-    if (this.weaponMesh) {
-      this.weaponRoot.remove(this.weaponMesh);
-      this.weaponMesh.traverse(o => o.geometry?.dispose());
-      this.weaponMesh = null;
-    }
-
-    // Build 3D weapon
-    this.weaponMesh = WeaponMeshBuilder.createWeaponMesh(weaponId, this.currentDef);
+    // Every gun is built once and kept: switching costs nothing and leaks nothing
+    if (this.weaponMesh) this.weaponRoot.remove(this.weaponMesh);
+    this.weaponMesh = this.meshes[weaponId] ??= WeaponMeshBuilder.createWeaponMesh(weaponId, this.currentDef);
     this.weaponRoot.add(this.weaponMesh);
 
     this.muzzleFlash = this.weaponMesh.getObjectByName('muzzleFlash');
+    this.muzzleFlash.visible = false;
+    this.muzzleLight.intensity = 0;
     this.weaponMesh.visible = !this.meshHidden;
     this.muzzleLight.color.setHex(this.currentDef.flashColor);
 
     // Position weapon in FPS view
-    this.weaponMesh.position.set(
-      this.currentDef.viewOffset.x,
-      this.currentDef.viewOffset.y,
-      this.currentDef.viewOffset.z
-    );
+    this.weaponPos = this.weaponMesh.position.copy(this.currentDef.viewOffset).clone();
 
     this.muzzleLight.position.copy(this.weaponMesh.position).add(this.muzzleFlash.position);
 
     if (this.onAmmoChange) {
       this.onAmmoChange(this.currentAmmo, this.currentDef.magSize);
+    }
+  }
+
+  // The graphics card lost its memory: the models need the new reflections
+  rebuildMeshes() {
+    for (const mesh of Object.values(this.meshes)) {
+      mesh.traverse(o => { if (o.material?.envMap) o.material.envMap = WeaponMeshBuilder.envMap; });
     }
   }
 
@@ -123,6 +136,7 @@ export class WeaponController {
   }
 
   shoot() {
+    if (this.disabled) return;
     if (!this.canShoot()) {
       if (this.currentAmmo <= 0 && !this.isReloading) {
         soundManager.playDryFire();
@@ -131,7 +145,8 @@ export class WeaponController {
       return;
     }
 
-    this.lastShootTime = performance.now();
+    const now = performance.now();
+    this.lastShootTime = now;
     if (!this.infiniteAmmo) this.currentAmmo--;
 
     if (this.onAmmoChange) {
@@ -145,23 +160,46 @@ export class WeaponController {
     this.triggerMuzzleFlash();
 
     // Gun Kickback
-    this.gunRecoilOffset.z += 0.08;
-    this.gunRecoilOffset.y += 0.015;
-    this.gunRecoilRot.x += 0.12;
-    this.gunRecoilRot.y += (Math.random() - 0.5) * this.currentDef.horizontalRecoil * 6;
+    this.kickSpeed += this.currentDef.automatic ? 1.5 : this.currentWeaponId === 'awp' ? 4 : 2.6;
+    this.kickRoll = (Math.random() - 0.5) * 0.05;
 
-    // Apply Camera Recoil (CS2 & Valorant style: vertical climb only, zero random horizontal camera snap)
-    this.recoilPitch += this.currentDef.recoilAmount * (this.isAds ? 0.35 : 0.65);
-    // Note: Do NOT add horizontal camera angle displacement, which causes the sudden left-right camera snapping!
-    // Horizontal recoil is visualized purely on the gun model sway.
-
-    // Raycast bullet shot
+    // The bullet leaves before this shot's recoil lands: first shot is always on the crosshair
     this.executeBulletHit();
+    this.applyRecoil();
 
     // Auto reload if empty (skipped while infinite ammo is enabled)
     if (this.currentAmmo <= 0 && !this.infiniteAmmo) {
       this.reload();
     }
+  }
+
+  // Recoil styles (Settings > Mouse), see Recoil.js:
+  //  cs2      - the view follows the whole pattern: pull down and counter the swing.
+  //  valorant - the crosshair moves little, the bullets climb and spread above it.
+  //  classic  - vertical climb only.
+  //  off      - laser beam (drills only, never in online fights).
+  recoilSettings() {
+    let style = settingsManager.get('recoilStyle') || 'cs2';
+    let scale = settingsManager.get('recoilScale') ?? 1;
+    if (this.fairRecoil) {
+      if (style === 'off') style = 'cs2';
+      scale = Math.max(1, scale);
+    }
+    if (style === 'off') scale = 0;
+    return { style, scale: scale * DEG * (this.isAds ? 0.75 : 1) };
+  }
+
+  applyRecoil() {
+    const { style, scale } = this.recoilSettings();
+    this.recoil.shoot(this.currentDef, style, scale);
+  }
+
+  // Random part of a bullet's direction: grows with the spray and with movement (online)
+  bloom() {
+    const { style, scale } = this.recoilSettings();
+    const cone = this.recoil.cone(this.currentDef, style, scale) + this.moveSpread * DEG;
+    const r = cone * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
+    return [Math.sin(a) * r, Math.cos(a) * r];
   }
 
   triggerMuzzleFlash() {
@@ -175,11 +213,15 @@ export class WeaponController {
 
   executeBulletHit() {
     // Raycaster from screen center (crosshair)
-    const raycaster = new THREE.Raycaster();
-    const center = new THREE.Vector2(0, 0);
+    const raycaster = _raycaster;
     // Use the orientation from the latest mouse input, not the last rendered frame
     this.camera.updateMatrixWorld();
-    raycaster.setFromCamera(center, this.camera);
+    raycaster.setFromCamera(_center, this.camera);
+    const [up, left] = this.bloom();
+    if (up || left || this.recoil.spreadPitch || this.recoil.spreadYaw) {
+      _offQ.setFromEuler(_offE.set(this.recoil.spreadPitch + up, this.recoil.spreadYaw + left, 0));
+      raycaster.ray.direction.set(0, 0, -1).applyQuaternion(_offQ).applyQuaternion(this.camera.quaternion);
+    }
 
     // Calculate tracer start (world position of gun muzzle)
     const muzzlePos = new THREE.Vector3();
@@ -251,14 +293,21 @@ export class WeaponController {
       }
     }
 
+    // The gun keeps its own field of view, like in other shooters: the wide view of the
+    // game would stretch it, and zooming would blow it up
+    const wide = Math.tan(this.camera.fov * DEG / 2) / GUN_VIEW;
+    this.weaponRoot.scale.set(wide, wide, 1);
+
     // Weapon Sway interpolation (frame-rate independent factors, clamped to 1)
     this.targetSway.multiplyScalar(Math.max(0, 1 - delta * 8));
     this.currentSway.lerp(this.targetSway, Math.min(1, delta * 15));
 
-    // Gun kickback recovery
-    const recover = Math.max(0, 1 - delta * 12);
-    this.gunRecoilOffset.multiplyScalar(recover);
-    this.gunRecoilRot.multiplyScalar(recover);
+    // Gun kickback: spring back without wobbling, the same at every frame rate
+    const steps = Math.min(8, Math.ceil(delta / 0.004)), h = Math.min(delta, 0.032) / steps;
+    for (let i = 0; i < steps; i++) {
+      this.kickSpeed += (-420 * this.kick - 36 * this.kickSpeed) * h;
+      this.kick += this.kickSpeed * h;
+    }
 
     // Positioning: Normal vs ADS
     if (this.weaponMesh) {
@@ -266,18 +315,23 @@ export class WeaponController {
       const speed = Math.min(1, delta * 14);
 
       // Base target position + sway + kick
-      const finalX = targetPos.x + this.currentSway.x + this.gunRecoilOffset.x;
-      const finalY = targetPos.y + this.currentSway.y + this.gunRecoilOffset.y;
-      const finalZ = targetPos.z + this.gunRecoilOffset.z;
+      // Aiming: the sight has to stay on the crosshair while the mouse moves
+      const calm = 0.15 + 0.85 * this.hip, swayX = this.currentSway.x * calm, swayY = this.currentSway.y * calm;
+      const finalX = targetPos.x + swayX;
+      const finalY = targetPos.y + swayY;
+      const finalZ = targetPos.z;
 
-      this.weaponMesh.position.x += (finalX - this.weaponMesh.position.x) * speed;
-      this.weaponMesh.position.y += (finalY - this.weaponMesh.position.y) * speed;
-      this.weaponMesh.position.z += (finalZ - this.weaponMesh.position.z) * speed;
+      const pos = this.weaponPos;
+      pos.x += (finalX - pos.x) * speed;
+      pos.y += (finalY - pos.y) * speed;
+      pos.z += (finalZ - pos.z) * speed;
+      this.hip += ((this.isAds ? 0 : 1) - this.hip) * speed;
+      this.weaponMesh.position.set(pos.x, pos.y + this.kick * 0.1, pos.z + this.kick);
 
-      // Weapon rotation sway & kick
-      this.weaponMesh.rotation.x = this.gunRecoilRot.x + this.currentSway.y * 0.5;
-      this.weaponMesh.rotation.y = this.currentSway.x * 0.8 + this.gunRecoilRot.y;
-      this.weaponMesh.rotation.z = -this.currentSway.x * 0.4;
+      // At the hip the muzzle points in towards the crosshair; plus sway and kick
+      this.weaponMesh.rotation.x = 0.03 * this.hip + this.kick * 0.9 + swayY * 0.5;
+      this.weaponMesh.rotation.y = 0.07 * this.hip + swayX * 0.8 + this.kick * this.kickRoll * 6;
+      this.weaponMesh.rotation.z = -swayX * 0.4 + this.kick * this.kickRoll * 10;
 
       // Reload drop animation
       if (this.isReloading) {
@@ -288,9 +342,8 @@ export class WeaponController {
       }
     }
 
-    // Camera recoil decay
-    const decay = Math.max(0, 1 - delta * this.currentDef.recoilRecovery);
-    this.recoilPitch *= decay;
-    this.recoilYaw *= decay;
+    this.recoil.update(delta, (performance.now() - this.lastShootTime) / 1000, this.currentDef);
   }
+
+  resetRecoil() { this.recoil.reset(); }
 }

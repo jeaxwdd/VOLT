@@ -4,12 +4,12 @@
 
 <br/>
 
-[![Download .exe](https://img.shields.io/github/v/release/jeaxwdd/AimLabsPro?label=Download%20.exe&style=for-the-badge&color=00f0ff&labelColor=0b1220&logo=windows)](https://github.com/jeaxwdd/AimLabsPro/releases/latest)
-[![Play in browser](https://img.shields.io/badge/Also%20runs%20in-any%20browser-00ff66?style=for-the-badge&labelColor=0b1220&logo=googlechrome&logoColor=white)](#-play-in-the-browser-no-install)
-[![License: MIT](https://img.shields.io/badge/License-MIT-ffcc00?style=for-the-badge&labelColor=0b1220)](LICENSE)
+[![Download .exe](https://img.shields.io/github/v/release/jeaxwdd/AimLabsPro?label=Download%20.exe&style=for-the-badge&color=ff6a3d&labelColor=141417&logo=windows)](https://github.com/jeaxwdd/AimLabsPro/releases/latest)
+[![Play in browser](https://img.shields.io/badge/Also%20runs%20in-any%20browser-d8d8de?style=for-the-badge&labelColor=141417&logo=googlechrome&logoColor=white)](#-play-in-the-browser-no-install)
+[![License: MIT](https://img.shields.io/badge/License-MIT-8d8d96?style=for-the-badge&labelColor=141417)](LICENSE)
 
 **Warm up before ranked in 60 seconds.** Seven drills, nine weapons, six arenas and a sensitivity
-converter that makes the trainer turn *exactly* like your game.
+converter that makes the trainer turn *exactly* like your game. Then open a room and play your friends.
 
 <img src="docs/gameplay.gif" alt="Gameplay: Gridshot, AD Strafe Tracker and Spidershot" width="88%" />
 
@@ -22,11 +22,12 @@ converter that makes the trainer turn *exactly* like your game.
 | | How | Needs |
 |---|---|---|
 | 🖥️ **Windows app** *(recommended)* | Download **`AimLabsPro-x.y.z-Portable.exe`** from [**Releases**](https://github.com/jeaxwdd/AimLabsPro/releases/latest) and double-click it. | Nothing. No install, no admin rights. |
+| 📦 **Windows installer** | Download **`AimLabsPro-x.y.z-Setup.exe`** from the same page. Installs for your user with a desktop shortcut; a newer setup updates it in place. | Nothing. No admin rights. |
 | 🌐 **Browser** | Clone / download this repo and double-click **`PLAY AIMLABS.bat`** — or open `dist/index.html` directly. | Chrome, Edge, Firefox, Opera, Brave |
 
 > [!TIP]
-> The `.exe` runs **without browser vsync / frame caps**, so 144 / 240 / 360 Hz monitors get their full refresh rate.
-> Cap it any time in **Graphics & FPS**. Menus are capped at 60 FPS to keep your GPU cool.
+> The `.exe` runs **without vsync**: thousands of FPS uncapped, or exactly your cap (144 / 240 / 360) in **Graphics**.
+> It also shows **what you're playing on Discord** and keeps track of **how long you've played** (Profile tab).
 
 > [!NOTE]
 > The exe is not code-signed, so Windows SmartScreen may show *"Windows protected your PC"* the first time →
@@ -50,6 +51,68 @@ converter that makes the trainer turn *exactly* like your game.
 
 Every drill keeps your **personal best**, and the results screen tells you when you beat it.
 
+## 🌐 Play online with friends
+
+<img src="docs/free-room.png" alt="The Free Room: parkour behind the left windows, aim ranges behind the right ones" width="100%" />
+
+The game opens on the **Free Room**: one big hall where everybody does what they like, in sight of the others.
+
+| Where | What |
+|---|---|
+| **Left and right** | A whole parkour course behind the glass on each side. Choose one of 18 courses and **Easy, Medium or Hard** on the board next to the door, then walk through. While somebody runs, the sign above the window shows them live. |
+| **Front** | Four aim ranges behind glass, each with six drills and three difficulties. 45 seconds a round. |
+| **Back** | The stage. Only the host can choose a mode and map there and start a match for everybody (or let everybody vote). |
+
+Press **F** to watch the others and **E** to join whoever you are watching. **Esc** has a button to go straight to any place.
+
+1. One player presses **Enter the Free Room** in the Windows app. **Esc** and the start page show the **room code**, e.g. `K7F3QX`.
+2. Friends type the code under **Join a room**. That is all: no extra program, no account, everyone from their own home.
+
+| | |
+|---|---|
+| <img src="docs/free-aim.png" alt="In an aim range" /> | <img src="docs/free-watch.png" alt="Watching a friend run a course" /> |
+
+The room runs on the host's PC and everybody connects straight to it (WebRTC, free, no data limit). Free public relays only
+introduce the players to each other. Some networks, mostly mobile ones, do not allow direct connections; then the address of
+the host's PC works on the same Wi-Fi or over a VPN. Best host: the player with the best internet, connected by cable.
+
+**A dropped connection is no advantage.** Whoever is cut off in a fight stands still, hits from that time do not count, and the
+player continues where the others last saw them.
+
+| Mode | Rules |
+|---|---|
+| **Versus** | 1v1, 1v2, 1v3, 1v4, 2v2, 2v3, 2v4, 3v3, 3v4 or 4v4 in rounds, first to 5. Bots fill empty places, everyone else watches, winners stay. |
+| **Team vs Bots** | Everyone together against the bots, first to 40. |
+| **Free for All** / **Team Fight** | First to 20 kills / first team to 30. |
+| **Gun Game** | Every kill gives you the next gun, nine in total. |
+| **Snipers Only** | AWP only, first to 15. |
+| **Hold the Zone** | Stand alone in the zone to score, first to 60. |
+| **Parkour Race** | Eighteen courses (135 to 243 jumps, three difficulties) with checkpoints, jump pads and room records. Up to 30 minutes. Can be played alone. |
+| **Parkour Practice** | The same courses without a finish line for the match: restart as often as you like. |
+| **Training Grounds** | Two shared training maps: target walls, moving bots and a jump corner. |
+| **Aim Race** | The same targets for everyone, first hit counts. Can be played alone. |
+
+### Watching
+
+Every fighting map has a **viewing room behind glass**. Whoever is not fighting walks around in there, sees the match live and is
+seen by the fighters. Press **F** to follow a fighter with the camera, and again to go back to the glass. Shoot **WATCH** in the room
+if you only want to watch, or **RED** / **BLUE** to choose your team.
+
+### Bots
+
+Easy, normal or hard, up to eight in the free-for-all and team modes. They walk with the same movement as players, find their way through
+every map, and aim at where you were a moment ago, so dodging works.
+
+Everyone has 100 health and one body hitbox: there are no headshot kills. In fights recoil cannot be switched off.
+
+| | |
+|---|---|
+| <img src="docs/online-duel.png" alt="1v1 duel on Skybridge" /> | <img src="docs/online-parkour.png" alt="Parkour race on Rookie Run" /> |
+| <img src="docs/online-watch.png" alt="Watching a 2v2 from the viewing room" /> | <img src="docs/online-training.png" alt="Training Hall with targets and bots" /> |
+
+> [!NOTE]
+> Rooms are made for playing with people you know. The server checks health, score and fire rate, but it has no anti-cheat.
+
 ## 🔫 Weapons
 
 <img src="docs/menu-weapons.png" alt="Weapon armory" width="100%" />
@@ -57,6 +120,23 @@ Every drill keeps your **personal best**, and the results screen tells you when 
 AK-47 · M4A1-S · Vandal · Phantom · AWP · MP9 · Desert Eagle · USP-S · Glock-18 — each with its own fire rate,
 magazine, reload time, recoil and **procedurally synthesized sound** (transient crack + muzzle body + low thump + room
 reverb, with per-shot pitch variation and synced reload foley). Swap weapons mid-drill with **1 – 9**.
+
+### Recoil styles
+
+Pick how weapons kick under **Settings → Mouse & Recoil**, plus a 0 – 200 % strength slider:
+
+| Style | What it feels like |
+|---|---|
+| **CS2** | Every gun climbs hard for about 10 bullets, then swings left and right until you stop. The view follows it, so you learn to pull down and counter the swing. |
+| **Valorant** | The first two bullets land on the crosshair; after that bullets climb and spread above it while the crosshair moves little. Rewards tapping and bursts. |
+| **Simple** | Climbs straight up, with no sideways swing. |
+| **Off** | Laser beam, for pure aim practice (drills only). |
+
+In online fights running and jumping also cost accuracy, and the AWP is only accurate through the scope.
+
+## 🌍 Languages
+
+English and Turkish. The game follows your system language; change it any time under **Settings → Language** and everything switches at once.
 
 ## 🖱️ Sensitivity that actually matches your game
 
@@ -66,6 +146,14 @@ Pick **CS2, Valorant, Apex or Overwatch 2**, type your DPI and your in-game sens
 exact yaw value, so your **cm / 360°** is identical. Live converter for all four games, scoped multiplier, invert Y,
 and **raw input** (bypasses Windows mouse acceleration). Need to tweak mid-session? The **pause menu** has a
 sensitivity box with ±10 % buttons.
+
+## 📊 Profile & Discord
+
+<img src="docs/menu-profile.png" alt="Profile: time played and per-drill stats" width="100%" />
+
+The **Profile** tab shows total time played, time spent in drills, drills finished, shots fired and a per-drill
+breakdown with your best scores; total time is also shown in the top bar. In the desktop app your Discord status
+shows **Playing AimLabs Pro** with the current drill, weapon and arena.
 
 ## ✛ Crosshair lab
 
@@ -80,7 +168,7 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | | |
 |---|---|
 | <img src="docs/menu-training.png" alt="Drill select" /> | <img src="docs/menu-arenas.png" alt="Arenas" /> |
-| <img src="docs/play-strafe-tracker.png" alt="AD Strafe Tracker" /> | <img src="docs/gameover.png" alt="Results screen" /> |
+| <img src="docs/play-strafe-tracker.png" alt="Strafe Tracker" /> | <img src="docs/gameover.png" alt="Results screen" /> |
 
 </details>
 
@@ -94,10 +182,17 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | **Right click** | Aim down sights / sniper scope |
 | **1 – 9** | Switch weapon mid-drill |
 | **R** | Reload |
-| **C** | Infinite ammo on / off |
+| **C** | Infinite ammo on / off (drills) |
 | **M** | Mute / unmute |
 | **ESC** | Pause (sensitivity, restart, menu) |
 | **F11** | Fullscreen |
+| **WASD, Space, Shift** | Online: move, jump, walk |
+| **Tab / Enter** | Online: scoreboard / chat |
+| **T** | Parkour: restart the run |
+| **F** | Online: watch the next player |
+| **E** | Free Room: press the button you look at, or join the player you watch |
+| **B** | Free Room: back to the hall |
+| **1 / 2 / 3** | Online, after a match: rematch / next map / back to the room |
 
 ## 🛠️ Build from source
 
@@ -106,8 +201,9 @@ npm install
 npm run dev        # live dev server on http://localhost:3000
 npm run build      # single-file build -> dist/index.html
 npm run app        # run the desktop (Electron) version
-npm run dist:exe   # portable Windows exe -> release/
-npm test           # sensitivity math checks
+npm run dist:exe   # portable exe and installer -> release/
+npm test           # sensitivity, map and server checks
+npm run server     # room without the game window (port 27900)
 ```
 
 Stack: [three.js](https://threejs.org) for rendering, Web Audio API for all sound (no audio files),
@@ -122,11 +218,70 @@ src/
 ├─ environment/MapManager   arenas (shared room builder + per-theme props)
 ├─ gamemodes/               drill configs, target spawning, scoring
 ├─ weapons/                 weapon stats, viewmodels, recoil & firing
-└─ ui/CrosshairRenderer.js
-electron/main.cjs           desktop wrapper
+├─ ui/CrosshairRenderer.js
+└─ online/                  online client: connection, scene, HUD, menu
+server/                     online room (runs inside the app or on its own)
+shared/                     movement, maps, modes and the Free Room, used by both sides
+electron/main.cjs           desktop wrapper (window, FPS switches, room hosting)
+src/online/p2p.js           room codes: direct connections between players
+electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 ```
 
 ## 📝 What's new
+
+**v2.7**
+- **Free Room**: parkour, aim training and matches in one hall. You see each other through the glass, can watch anybody and join in at any time. It is the new start page.
+- **Parkour courses are much longer** (135 to 243 jumps) and come in **Easy, Medium and Hard**, with a record for each.
+- **Six aim drills for the Free Room**, with accuracy and room records.
+- Only the host chooses and starts matches, unless they let everybody vote.
+- Everyone in a room needs this version.
+
+**v2.6**
+- **New weapon models** for all nine guns: shaped bodies, rails, sights, wood and worn metal, gloved hands. The Weapons tab shows a picture of each.
+- **Recoil reworked.** Pulling down against the kick now counts, so the view no longer drops below the target after a spray.
+- **Reload times** now match the game each gun comes from (2.13 s for the MP9 up to 3.67 s for the AWP).
+- **Parkour**: the twelve courses are longer, and there are six new ones: Cliff Steps, Rooftop Run, Downward Spiral, Slalom, Pad Express and Ultra Marathon (170 jumps). A race lasts up to 15 minutes.
+- **New online room** with clearer panels, and online characters with proper bodies, bending knees and a visible kick when they shoot.
+- **Tidier menus**: six tabs instead of nine, shorter cards, fewer labels on screen while playing.
+- **FPS**: automatic quality when the PC cannot keep up, a limit on queued GPU frames, and recovery when the graphics driver restarts.
+- **Room codes instead of Tailscale.** Send six characters and play; players connect directly to the host.
+- **No more lag advantage**: a dropped connection no longer lets you move or hit unseen.
+- Everyone in a room needs this version.
+
+**v2.5**
+- **All seven parkour courses are about twice as long**, and five new ones: Hurdle Road, Stepping Stones, Free Fall, Tightrope and Marathon (80 jumps).
+- After a fall you are back at the checkpoint right away, also high up. A parkour race lasts up to 10 minutes.
+- Rooms need v2.5 on every PC.
+
+**v2.4.1**
+- **Parkour stutter fixed.** Its scenes are so light that uncapped frames piled up in the GPU queue (pauses up to 80 ms), and capped frames sometimes arrived 18 ms late. Frames are now evenly spaced; "unlimited" stops at 1000 FPS.
+
+**v2.4**
+- **Versus in every size** from 1v1 to 4v4, played in rounds, with team choice.
+- **Bots** in three levels for every fighting mode, plus *Team vs Bots*.
+- **Viewing rooms**: spectators stand behind glass in the arena, walk around, and can follow a fighter with the camera.
+- *Training Grounds* and *Parkour Practice* modes. New maps: four arenas, three parkour courses, two training maps.
+- **Installer** next to the portable exe.
+- Rooms need v2.4 on every PC.
+
+**v2.3**
+- **Recoil rebuilt for all nine guns.** The view used to sink back to the target in the middle of a spray, so with infinite ammo a full spray was a laser. Now each gun holds its own pattern for as long as you fire.
+- Online fights: moving, jumping and unscoped AWP shots are less accurate.
+- **Turkish**: every text in the game, switchable instantly in the Language tab.
+- Rooms need the same version on every PC: v2.2 and v2.3 cannot play together.
+
+**v2.2**
+- **Online rooms** over Tailscale or a local network: eight modes, six fighting maps, four parkour courses and two aim ranges.
+- Movement, aim and shots happen instantly on your side; positions are sent 60 times a second and passed on right away.
+- Each map is a single draw call: about 1000 FPS uncapped with ten players shooting on the test machine.
+
+**v2.1**
+- **FPS fix**: the FPS cap skipped frames, and every skipped frame made Chromium wait ~9 ms for the next one, so a 240 cap ran at ~110 FPS and menus at ~55. Frames are now paced on a fixed schedule: caps are hit exactly (240 → 240) and uncapped runs at 2 500 – 3 000 FPS. Menus run at up to 240 FPS instead of 60.
+- **Recoil styles**: CS2 spray patterns, Valorant first-shot accuracy with bullet spread, simple climb or off, plus a strength slider. The first bullet of a spray now always goes exactly where you aim.
+- **New interface**: neutral dark theme with a single accent color, no neon glow or blur, Windows' Bahnschrift font (works offline), animated tabs, cards and dialogs, toggle switches and a segmented recoil picker.
+- **Profile tab** with time played, drill time, runs, shots and per-drill stats; playtime in the top bar.
+- **Discord Rich Presence** in the desktop app (drill, weapon, arena, elapsed time).
+- Gun models get studio reflections (metal no longer renders almost black). Cleaner drill, weapon and arena names.
 
 **v2.0.1 — performance**
 - Fixed the ~200 ms freeze when shooting: particle / tracer / target materials were disposed after each use, which made three.js delete and **recompile the shader on the next shot**. Materials are now pooled and shaders pre-warmed at startup.

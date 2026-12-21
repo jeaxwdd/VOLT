@@ -135,7 +135,8 @@ class SoundEngine {
 
   // ---------- weapons ----------
 
-  playGunshot(gunType = 'ak47') {
+  // volume / pan are for other players' shots online
+  playGunshot(gunType = 'ak47', volume = 1, pan = 0) {
     this.ensureContext();
     const p = GUN_SOUNDS[gunType] || GUN_SOUNDS.ak47;
     const ctx = this.ctx;
@@ -144,8 +145,12 @@ class SoundEngine {
 
     // Per-shot bus: dry to sfx, wet to reverb
     const bus = ctx.createGain();
-    bus.gain.value = p.gain;
-    bus.connect(this.sfxGain);
+    bus.gain.value = p.gain * volume;
+    if (pan) {
+      const side = ctx.createStereoPanner();
+      side.pan.value = pan;
+      bus.connect(side).connect(this.sfxGain);
+    } else bus.connect(this.sfxGain);
     const send = ctx.createGain();
     send.gain.value = p.tail;
     bus.connect(send);
@@ -160,7 +165,7 @@ class SoundEngine {
     // 4. Mechanical action click
     this.tone(t + 0.012, 0.03, { type: 'square', f0: 2400 * v, f1: 1200, gain: 0.06, dest: bus });
 
-    if (p.bolt) this.playBolt(t + 0.55);
+    if (p.bolt && volume === 1) this.playBolt(t + 0.55);
   }
 
   playBolt(t = this.ctx.currentTime) {

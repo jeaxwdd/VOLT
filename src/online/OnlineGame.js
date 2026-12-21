@@ -1,0 +1,646 @@
+// One online session: connection, own movement, other players, shooting.
+// Nothing you do waits for the network: movement, aim, shots and hitmarkers are
+// instant and the server only confirms health and score.
+import * as THREE from 'three';
+import { MODES, MAPS, courseMap } from '../../shared/maps.mjs';
+import { LOBBY, SIDES, zoneOf, inStart, spotIn } from '../../shared/freeroom.mjs';
+import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../../shared/physics.mjs';
+import { settingsManager } from '../core/SettingsManager.js';
+import { soundManager } from '../audio/SoundEngine.js';
+import { World, Rig } from './world.js';
+import { OnlineHud } from './OnlineHud.js';
+import { PeerSocket, isCode } from './p2p.js';
+import { t as tr } from '../core/i18n.js'; // `t` is a distance or a time in here
+
+export const PROTOCOL = 7;
+export const DEFAULT_PORT = 27900;
+const SEND_MS = 1000 / 60;
+const CUT_MS = 800, GONE_MS = 10000; // no word from the room: stand still, then give up
+const TEAM_COLORS = ['', '#f2645a', '#5a9bf2'];
+const MODE_NAMES = new Set(Object.values(MODES).map(m => m.name));
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+
+// "192.168.1.20", "192.168.1.20:27900" or "http://192.168.1.20:27900/" -> ws url
+export function parseAddress(text) {
+  const clean = String(text || '').trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '');
+  if (!clean) return null;
+  try {
+    const u = new URL(`ws://${clean}`);
+    return `ws://${u.hostname}:${u.port || (/:80$/.test(clean) ? 80 : DEFAULT_PORT)}`;
+  } catch { return null; }
+}
+
+export function connect(app, { address, name, pass = '', key = '' }) {
+  const code = isCode(address), url = code || parseAddress(address);
+  if (!url) return Promise.reject(new Error('That address does not look right. Example: K7F3QX or 192.168.1.20:27900'));
+  return new Promise((resolve, reject) => {
+    const ws = code ? new PeerSocket(address) : new WebSocket(url);
+    let game = null;
+    const timer = setTimeout(() => { reject(new Error('No answer. Is the room still open?')); ws.close(); }, code ? 32000 : 7000);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, pass, key }));
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === 'welcome') {
+        clearTimeout(timer);
+        game = new OnlineGame(app, ws, m.id);
+        resolve(game);
+      } else if (m.t === 'error') {
+        clearTimeout(timer);
+        if (game) game.leave(m.text); else reject(new Error(m.text));
+      } else {
+        game?.message(m);
+      }
+    };
+    ws.onclose = (e) => {
+      clearTimeout(timer);
+      if (game) game.leave('Connection to the room was lost.');
+      else reject(new Error(code && e.reason || 'Could not connect. Check the address, and that the room is open.'));
+    };
+  });
+}
+
+class OnlineGame {
+  constructor(app, ws, id) {
+    this.app = app;
+    this.ws = ws;
+    this.id = id;
+    this.room = null;
+    this.world = new World();
+    this.hud = new OnlineHud(this);
+    this.remotes = new Map();       // id -> { rig, buf, offset, jitter }
+    this.keys = new Set();
+    this.body = newBody();
+    this.prev = { x: 0, y: 0, z: 0 };
+    this.acc = 0;
+    this.stepUp = 0;                // smooths the camera over stairs
+    this.life = 0;
+    this.alive = false;
+    this.spec = false;
+    this.follow = 0;                // id of the player the camera sticks to while watching
+    this.hp = 100;
+    this.gun = '';
+    this.ammo = {};
+    this.freezeUntil = 0;
+    this.endsAt = 0;
+    this.runStart = 0;
+    this.cp = 0;
+    this.ping = 0;
+    this.lastSent = 0;
+    this.lastPose = '';
+    this.freshTrigger = false;
+    this.ownWeapon = app.selectedWeaponId;
+    this.zone = 'hall';             // where in the Free Room, see shared/freeroom.mjs
+
+    this.onKeyUp = (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'Tab') this.hud.showBoard(false);
+    };
+    this.onBlur = () => { this.keys.clear(); this.hud.showBoard(false); };
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    // On a timer, not per frame: keeps the connection alive while the window is hidden
+    // and tells quickly when it is gone
+    this.heard = performance.now();
+    this.pinger = setInterval(() => {
+      if (performance.now() - this.heard > GONE_MS) return this.leave('Connection to the room was lost.');
+      this.send({ t: 'ping', c: performance.now(), p: this.ping }, true);
+    }, 250);
+    app.enterOnline(this);
+  }
+
+  // quick: may get lost, but never waits for an older message (only matters with room codes)
+  send(m, quick = false) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m), quick); }
+  get me() { return this.room?.players.find(p => p.id === this.id); }
+  get mode() { return MODES[this.room.mode]; }
+  get inMatch() { return this.room?.phase === 'live' || this.room?.phase === 'end'; }
+  get map() { return !this.inMatch ? LOBBY : this.mode.course ? courseMap(this.room.map, this.room.level) : MAPS[this.room.map]; }
+  get free() { return !!this.room && !this.inMatch; }
+  // The course under your feet: the one of the match, or the one behind a window of the Free Room
+  get course() { return this.free ? this.world.lanes[this.zone]?.map : this.room.phase === 'live' && this.mode.course ? this.map : null; }
+  get lanes() { return { west: this.world.lanes.west.map, east: this.world.lanes.east.map }; }
+  zoneOf(id) { const p = id === this.id ? this.body : this.remotes.get(id)?.rig.last; return p ? zoneOf(p.x, p.z) : 'hall'; }
+  get isHost() { return this.room?.host === this.id; }
+  player(id) { return this.room?.players.find(p => p.id === id); }
+  color(p) { return this.inMatch && p.team ? TEAM_COLORS[p.team] : p.color; }
+
+  leave(why = '') {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.pinger);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    this.ws.close();
+    this.hud.remove();
+    this.app.exitOnline(why);
+    this.remotes.forEach(r => r.rig.remove());
+    this.world.dispose();
+  }
+
+  // ---------- messages ----------
+  message(m) {
+    const now = this.heard = performance.now();
+    switch (m.t) {
+      case 'room': return this.onRoom(m, now);
+      case 'spawn': return this.onSpawn(m, now);
+      case 's': return this.onPose(m.id, m.c, m.p, now);
+      case 'b': for (const [id, ...p] of m.b) this.onPose(id, m.c, p, now); return;
+      case 'shoot': return this.onRemoteShot(m);
+      case 'round': {
+        const mine = !this.spec && this.me?.team;
+        this.hud.big(mine ? tr(mine === m.win ? 'Round won' : 'Round lost') : '', mine ? '' : tr(m.win === 1 ? 'Red wins the round' : 'Blue wins the round'), 1800);
+        return;
+      }
+      case 'hurt': {
+        const v = this.player(m.id);
+        if (v) { v.hp = m.hp; this.hud.fighters(); }
+        if (m.id === this.id) { this.hp = m.hp; this.hud.hurt(this.remotes.get(m.by)?.rig.last, this.body, this.app.cameraYaw); }
+        return;
+      }
+      case 'kill': return this.onKill(m);
+      case 'gun':
+        this.gun = m.gun;
+        this.giveWeapon();
+        return;
+      case 'targets':
+        if (m.clear) this.world.clearTargets();
+        m.add?.forEach(t => this.world.addTarget(t));
+        if (m.del !== undefined) {
+          const t = this.world.removeTarget(m.del);
+          if (t) this.app.particleSystem.createTargetExplosion(t.mesh.position, this.player(m.by)?.color || 0xffffff, 14);
+        }
+        return;
+      case 'finish': {
+        const p = this.player(m.id);
+        this.hud.feed(tr('{0} finished {1} in {2} s', p?.name, tr(MAPS[m.map.split('/')[0]].name), (m.ms / 1000).toFixed(2)));
+        if (m.id === this.id) {
+          this.runStart = 0;
+          this.hud.big(tr('{0} s', (m.ms / 1000).toFixed(2)), tr('Finished! Press T to try for a better time'), 5000);
+          soundManager.playGameOver();
+        }
+        return;
+      }
+      case 'back': // the connection was gone for a moment: continue where the others last saw us
+        this.life = m.life;
+        this.teleport(...m.p, this.app.cameraYaw, this.app.cameraPitch);
+        return;
+      case 'aimdone':
+        this.hud.big(tr('{0} hits', m.score), tr('{0}% accuracy', m.hit) + (m.best ? `  ·  ${tr('New record')}` : ''), 3500);
+        soundManager.playGameOver();
+        return;
+      case 'pong': this.ping = Math.round(now - m.c); return;
+      case 'chat': { const p = this.player(m.id); if (p) this.hud.chat(p.name, this.color(p), m.text); return; }
+      case 'notice': return this.hud.feed(tr(m.text, ...(m.args || []).map(a => MODE_NAMES.has(a) ? tr(a) : a)));
+      case 'left': this.remotes.get(m.id)?.rig.remove(); this.remotes.delete(m.id); return;
+    }
+  }
+
+  // One position of another player or a bot; `c` is the sender's clock
+  onPose(id, c, p, now) {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    const late = now - c;
+    r.offset = Math.min(r.offset + 0.01, late);           // fastest trip seen, forgetting slowly
+    r.jitter = Math.max(r.jitter * 0.98, late - r.offset);
+    const last = r.buf.at(-1);
+    if (last && c <= last.t) return;
+    // Standing still sends fewer packets: do not stretch the first step over that gap
+    if (last && c - last.t > 50) r.buf.push({ t: c - 16, p: last.p });
+    r.buf.push({ t: c, p });
+    if (r.buf.length > 40) r.buf.shift();
+  }
+
+  onRoom(m, now) {
+    const before = this.room;
+    this.room = m;
+    this.roomAt = now;
+    this.endsAt = m.left ? now + m.left : 0;
+    if (this.world.map !== this.map) {
+      this.app.particleSystem.clearAll();
+      this.world.load(this.map);
+      this.remotes.forEach(r => { r.buf.length = 0; });
+    }
+    for (const p of m.players) {
+      if (p.id === this.id) continue;
+      let r = this.remotes.get(p.id);
+      if (!r) this.remotes.set(p.id, r = { rig: new Rig(this.world.scene, p.name, p.color), buf: [], offset: Infinity, jitter: 0 });
+      r.rig.setLook(p.name, this.color(p));
+      r.show = p.alive || p.spec; // spectators stand behind the glass
+      const pvp = m.phase === 'live' && this.mode.pvp;
+      r.rig.label.visible = !pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team); // enemy names would give away positions
+    }
+    if (this.free) {
+      const changed = this.world.setLanes(m.lanes);
+      if (changed.includes(this.zone)) { this.goTo(this.zone); this.hud.big(tr(this.course.name), tr('New course'), 1800); }
+      this.drawBoards(now);
+    }
+    if (before && before.phase !== m.phase) {
+      if (m.phase === 'end') soundManager.playGameOver();
+      if (m.phase !== 'starting') this.hud.big('', '', 0); // no leftover countdown
+      if (m.phase === 'lobby') this.runStart = 0;
+      this.lastCount = null;
+    }
+    const me = this.me;
+    if (me) { if (!this.free) this.cp = Math.max(this.cp, me.cp); if (this.alive) this.hp = me.hp; }
+    this.updateMarker();
+    this.app.updatePresence('online');
+    this.hud.refresh();
+  }
+
+  onSpawn(m, now) {
+    if (m.id !== this.id) {
+      const r = this.remotes.get(m.id);
+      if (r) r.buf.length = 0;
+      return;
+    }
+    const app = this.app;
+    this.life = m.life;
+    this.spec = m.spec;
+    this.alive = !m.spec; // a spectator has a body too, but no health and no gun
+    this.hp = 100;
+    this.gun = m.gun;
+    this.cp = 0;
+    this.zone = 'hall';
+    this.fallSent = false;
+    this.follow = 0;
+    this.freezeUntil = now + m.freeze;
+    this.lastCount = null;
+    this.runStart = this.room.phase === 'live' && this.mode.course ? this.freezeUntil : 0;
+    this.teleport(...m.p);
+    this.ammo = {};
+    app.weaponController.resetRecoil();
+    app.weaponController.stopShooting();
+    if (app.weaponController.isAds) app.toggleADS(false);
+    app.weaponController.setInfiniteAmmo(!this.pvp);
+    app.updateInfiniteAmmoHUD();
+    this.giveWeapon(true);
+    this.updateMarker();
+    this.hud.refresh();
+  }
+
+  get pvp() { return this.inMatch && !!this.mode.pvp; }
+
+  teleport(x, y, z, yaw, pitch = 0) {
+    this.body = newBody(x, y, z);
+    this.prev = { x, y, z };
+    this.acc = 0;
+    this.stepUp = 0;
+    this.app.camera.position.set(x, y + PLAYER.eye, z);
+    this.app.cameraYaw = yaw;
+    this.app.cameraPitch = pitch;
+  }
+
+  onKill(m) {
+    const v = this.player(m.id), k = this.player(m.by);
+    this.hud.kill(k && { name: k.name, color: this.color(k) }, v && { name: v.name, color: this.color(v) }, m.w, m.by === this.id || m.id === this.id);
+    if (m.id === this.id) {
+      this.alive = false;
+      this.hp = 0;
+      this.app.weaponController.stopShooting();
+      if (this.app.weaponController.isAds) this.app.toggleADS(false);
+      this.deadAt = performance.now();
+      this.hud.big(k ? tr('{0} got you', k.name) : tr('You fell'), this.mode.versus ? tr('You watch until the round is over') : tr('Back in a moment'), 2000);
+    } else {
+      const r = this.remotes.get(m.id);
+      if (r) {
+        r.show = false;
+        this.app.particleSystem.createTargetExplosion(_a.copy(r.rig.last).setY(r.rig.last.y + 1), r.rig.color, 40);
+      }
+      if (m.by === this.id) { this.hud.big('', tr('You got {0}', v?.name), 1200); soundManager.playHitSound(true); }
+    }
+  }
+
+  // Server says which gun a mode forces; otherwise you keep your own
+  giveWeapon(refill) {
+    const app = this.app, id = this.gun || this.ownWeapon;
+    if (app.selectedWeaponId !== id || refill) app.selectWeapon(id, true);
+  }
+
+  // Called by the app when the player picks a gun (1-9 or the menu)
+  changeWeapon(id) {
+    if (this.gun) { this.hud.feed(tr('This mode decides your gun')); return false; }
+    const wc = this.app.weaponController;
+    this.ammo[wc.currentWeaponId] = wc.isReloading ? 0 : wc.currentAmmo; // swapping is not a free reload
+    this.ownWeapon = id;
+    return true;
+  }
+
+  weaponChanged() {
+    const wc = this.app.weaponController, left = this.ammo[wc.currentWeaponId];
+    if (left !== undefined && !wc.infiniteAmmo) {
+      wc.currentAmmo = left;
+      wc.onAmmoChange?.(left, wc.currentDef.magSize);
+      if (!left) wc.reload();
+    }
+    wc.lastShootTime = performance.now() - 60000 / wc.currentDef.fireRate + 350; // time to draw it
+  }
+
+  // ---------- shooting ----------
+  trigger() {
+    this.freshTrigger = true;
+    if (this.watching) this.nextFollow();
+  }
+
+  // ---------- watching ----------
+  // Behind the glass, or dead until the next round of a versus match
+  get watching() { return this.inMatch && (this.spec || (!this.alive && !!this.mode.versus && performance.now() - this.deadAt > 1200)); }
+
+  // Next living fighter; after the last one a spectator is back in the viewing room
+  nextFollow() {
+    const list = this.room.players.filter(p => p.alive && !p.spec && p.id !== this.id && this.remotes.get(p.id)?.rig.root.visible).map(p => p.id);
+    if (!this.spec && this.me?.team) list.sort((a, b) => (this.player(b).team === this.me.team) - (this.player(a).team === this.me.team));
+    this.follow = list[list.indexOf(this.follow) + 1] || (this.spec || this.free ? 0 : list[0] || 0);
+    this.hud.refresh();
+  }
+
+  // Walk there without walking
+  goTo(zone) {
+    this.follow = 0;
+    this.keys.clear();
+    this.teleport(...spotIn(zone, this.lanes));
+    this.enterZone(zone);
+    this.sendPose(performance.now(), true);
+    this.hud.refresh();
+  }
+
+  enterZone(zone) {
+    this.zone = zone;
+    this.cp = 0;
+    this.runStart = 0;
+    this.app.weaponController.stopShooting();
+    this.updateMarker();
+    this.hud.refresh();
+    this.drawBoards(performance.now());
+  }
+
+  // The boards show who is where and how much time is left
+  drawBoards(now) {
+    this.boardsAt = now;
+    this.world.updateBoards(this.room, this.id, (zone) => this.room.players.filter(p => !p.bot && this.zoneOf(p.id) === zone).map(p => p.name), now - this.roomAt);
+  }
+
+  // Camera behind the followed player; the mouse still turns it. False when there is nobody to follow
+  followCam() {
+    if (this.free) { if (!this.follow) return false; if (!this.player(this.follow)) { this.nextFollow(); return false; } }
+    else if (!this.watching) return false;
+    else if ((!this.spec && !this.follow) || (this.follow && !this.player(this.follow)?.alive)) { this.follow = 0; this.nextFollow(); }
+    const r = this.remotes.get(this.follow);
+    if (!r?.rig.root.visible) return false;
+    const app = this.app, cos = Math.cos(app.cameraPitch), p = r.rig.last;
+    const o = { x: p.x, y: p.y + 1.75, z: p.z };
+    const d = { x: Math.sin(app.cameraYaw) * cos, y: -Math.sin(app.cameraPitch), z: Math.cos(app.cameraYaw) * cos };
+    const back = Math.max(0.3, Math.min(3.4, rayWorld(o, d, this.world.walls).t - 0.25));
+    app.camera.position.set(o.x + d.x * back, o.y + d.y * back, o.z + d.z * back);
+    return true;
+  }
+
+  shoot(ray, muzzle) {
+    const o = ray.origin, d = ray.direction, ps = this.app.particleSystem;
+    const fresh = this.freshTrigger;
+    this.freshTrigger = false;
+    const wall = rayWorld(o, d, this.world.walls);
+    let best = wall.t, hit = null;
+    for (const [id, r] of this.remotes) {
+      if (!r.rig.root.visible) continue;
+      const p = r.rig.last, t = rayBox(o, d, hitbox(p.x, p.y, p.z));
+      if (t < best) { best = t; hit = { id, r }; }
+    }
+    for (const t of this.world.targets.values()) {
+      const c = _a.copy(t.mesh.position).sub(o), along = c.dot(d), off = c.lengthSq() - along * along;
+      if (along > 0 && off < t.r * t.r && along < best) { best = along - Math.sqrt(t.r * t.r - off); hit = { target: t }; }
+    }
+    const button = this.free && this.world.pick(o, d, best);
+    if (button) { best = button.t; hit = { panel: button.item }; }
+
+    const end = _b.copy(d).multiplyScalar(best).add(o).clone();
+    if (settingsManager.get('bulletTracers')) ps.createTracer(muzzle, end);
+    this.send({ t: 'shoot', e: [r3(end.x), r3(end.y), r3(end.z)], w: this.app.weaponController.currentWeaponId });
+
+    if (hit?.r) {
+      const p = this.player(hit.id);
+      ps.createHitSparks(end, _n.copy(d).negate(), hit.r.rig.color, 10);
+      if (this.room.phase === 'live' && (this.mode.pvp || p?.bot) && p?.alive && !p.spec && !(p.team && p.team === this.me.team)) {
+        this.send({ t: 'hit', id: hit.id, w: this.app.weaponController.currentWeaponId, c: r3(performance.now()) });
+        this.app.showHitMarker();
+        soundManager.playHitSound();
+      }
+    } else if (hit?.target) {
+      const t = hit.target;
+      if (this.free && this.room.booths[t.b]?.by !== this.id) return; // somebody else's round
+      if (t.hp > 1) { t.hp--; ps.createHitSparks(end, _n.copy(d).negate(), 0xff6a3d, 5); }
+      else { this.world.removeTarget(t.i); ps.createTargetExplosion(t.mesh.position, 0xff6a3d, 18); }
+      this.app.showHitMarker();
+      soundManager.playHitSound();
+      this.send({ t: 'thit', i: t.i });
+    } else if (hit && 'panel' in hit) {
+      // One vote per click: holding the trigger must not toggle it back and forth
+      if (fresh && hit.panel) { this.send(hit.panel.action); soundManager.playUIClick(); this.app.showHitMarker(); }
+      ps.createHitSparks(end, _n.copy(d).negate(), 0xffffff, 6);
+    } else if (wall.box) {
+      _n.set(0, 0, 0)[wall.axis] = wall.sign;
+      ps.createHitSparks(end, _n, 0xffaa44, 10);
+      if (settingsManager.get('bulletHoles')) ps.createBulletHole(end, _n);
+    }
+  }
+
+  onRemoteShot(m) {
+    const r = this.remotes.get(m.id);
+    if (!r?.rig.root.visible) return;
+    const rig = r.rig, yaw = rig.root.rotation.y, ps = this.app.particleSystem;
+    const from = new THREE.Vector3(rig.last.x - Math.sin(yaw) * 0.7, rig.last.y + 1.3, rig.last.z - Math.cos(yaw) * 0.7);
+    const to = new THREE.Vector3(...m.e);
+    rig.kick = 0.07;
+    ps.createTracer(from, to);
+    // Not right in front of your eyes: sparks there would cover the screen
+    if (to.distanceTo(this.app.camera.position) > 2) ps.createHitSparks(to, _n.copy(from).sub(to).normalize(), 0xffaa44, 6);
+    // Quieter with distance, panned to the side it comes from
+    _a.copy(from).sub(this.app.camera.position);
+    const dist = _a.length(), cy = this.app.cameraYaw;
+    const side = dist > 0.5 ? (_a.x * Math.cos(cy) - _a.z * Math.sin(cy)) / dist : 0;
+    soundManager.playGunshot(m.w, 0.9 / (1 + dist / 9), side * 0.8);
+  }
+
+  // ---------- input ----------
+  // Returns true when the key belongs to the online game
+  key(e) {
+    if (this.app.isPaused || !this.room) return false;
+    if (e.code === 'Tab') { e.preventDefault(); this.hud.showBoard(true); return true; }
+    if (e.code === 'Space') e.preventDefault();
+    if (e.repeat) return e.code !== 'KeyR';
+    this.keys.add(e.code);
+    if (e.code === 'Space') { this.jumpPressed = true; return true; }
+    if (e.code === 'Enter') { e.preventDefault(); this.keys.clear(); this.hud.openChat(); return true; }
+    if (this.free) {
+      if (e.code === 'KeyF') { this.nextFollow(); return true; }
+      if (e.code === 'KeyE') {
+        if (this.follow) this.goTo(this.zoneOf(this.follow)); // join whoever you are watching
+        else if (this.aimed?.item) { this.send(this.aimed.item.action); soundManager.playUIClick(); }
+        return true;
+      }
+      if (e.code === 'KeyB') { this.goTo('hall'); return true; }
+      if (e.code === 'KeyT') { if (this.course) this.goTo(this.zone); return true; }
+    }
+    if (e.code === 'KeyF' && this.watching) { this.nextFollow(); return true; }
+    if (e.code === 'KeyT') { this.send({ t: 'restart' }); return true; }
+    if (e.code === 'KeyC') return true; // no infinite-ammo switch online
+    const vote = { Digit1: 'again', Digit2: 'next', Digit3: 'lobby' }[e.code];
+    if (vote && this.room.phase === 'end') { this.send({ t: 'end', id: vote }); soundManager.playUIClick(); return true; }
+    return false;
+  }
+
+  // ---------- every frame ----------
+  update(delta, now) {
+    const app = this.app, wc = app.weaponController;
+    if (!this.room) return;
+    const k = this.keys, act = !app.isPaused;
+    // Cut off in a fight: the others stand still on this screen, so shooting them would be a gift
+    const cut = this.pvp && now - this.heard > CUT_MS;
+    if (cut !== !!this.cut) {
+      this.cut = cut;
+      if (cut) this.hud.big(tr('Connection problem'), tr('You can move again as soon as it is back'), GONE_MS);
+      else this.hud.big('', '', 0);
+    }
+    const waiting = now < this.freezeUntil, frozen = waiting || cut;
+    const parkour = this.free ? SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
+    wc.disabled = !this.alive || frozen || parkour || !act;
+    wc.fairRecoil = this.pvp;
+    // Fights reward stopping before you shoot. The AWP is only accurate through the scope.
+    const speed = Math.hypot(this.body.vx, this.body.vz), awp = wc.currentWeaponId === 'awp';
+    wc.moveSpread = !this.pvp ? 0 : (this.body.ground ? Math.max(0, speed - 2) / 4.6 * (awp ? 4 : 1.8) : 4) + (awp && !wc.isAds ? 3.5 : 0);
+    const hide = !this.alive || parkour;
+    if (wc.meshHidden !== hide) {
+      wc.setMeshHidden(hide);
+      app.ammoBoxEl.classList.toggle('hidden', hide);
+    }
+
+    const f = act ? (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown')) : 0;
+    const s = act ? (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')) : 0;
+    const sin = Math.sin(app.cameraYaw), cos = Math.cos(app.cameraYaw);
+    const cam = app.camera.position;
+
+    if (this.alive || this.spec) {
+      const len = Math.hypot(f, s) || 1;
+      const input = frozen || this.follow ? { x: 0, z: 0 } : {
+        x: (-sin * f + cos * s) / len, z: (-cos * f - sin * s) / len,
+        jump: act && k.has('Space'), pressed: this.jumpPressed && act, walk: k.has('ShiftLeft')
+      };
+      this.jumpPressed = false;
+      this.acc += delta;
+      while (this.acc >= TICK) {
+        const b = this.body;
+        this.prev.x = b.x; this.prev.y = b.y; this.prev.z = b.z;
+        const grounded = b.ground;
+        stepPlayer(b, input, this.world.solid);
+        if (input.pressed) input.pressed = false;
+        if (grounded && b.ground && b.y > this.prev.y) { this.stepUp += b.y - this.prev.y; this.prev.y = b.y; }
+        this.acc -= TICK;
+      }
+      this.checkCourse(now);
+      this.stepUp *= Math.max(0, 1 - delta * 14);
+      const a = this.acc / TICK, b = this.body, p = this.prev;
+      cam.set(p.x + (b.x - p.x) * a, p.y + (b.y - p.y) * a + PLAYER.eye - this.stepUp, p.z + (b.z - p.z) * a);
+      this.sendPose(now);
+    }
+
+    this.updateRemotes(delta, now);
+    this.world.update(now, app.camera);
+    this.followCam();
+    if (this.free) this.world.film(now, app.renderer, app.camera, (side) => {
+      for (const { rig } of this.remotes.values()) if (rig.root.visible && zoneOf(rig.last.x, rig.last.z) === side) return rig;
+    });
+    wc.update(delta);
+    app.particleSystem.update(delta);
+    app.updateCameraRotation();
+    if (this.free) { this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
+    this.hud.update(now, waiting);
+  }
+
+  sendPose(now, force = false) {
+    if (!force && now - this.lastSent < SEND_MS - 0.5) return;
+    const b = this.body;
+    const p = [r3(b.x), r3(b.y), r3(b.z), r3(this.app.cameraYaw), r3(this.app.cameraPitch)];
+    const key = p.join();
+    if (!force && key === this.lastPose && now - this.lastSent < 100) return;
+    this.lastPose = key;
+    // Keep an even 60 Hz instead of drifting with the frame rate
+    this.lastSent = Math.max(this.lastSent + SEND_MS, now - SEND_MS);
+    this.send({ t: 's', c: r3(now), l: this.life, p }, !force);
+  }
+
+  // The button under the crosshair lights up
+  aim() {
+    const c = this.app.camera, d = c.getWorldDirection(_n), show = !this.follow && !this.app.isPaused;
+    const hit = show ? this.world.pick(c.position, d, 60) : null;
+    this.aimed = hit?.item && rayWorld(c.position, d, this.world.walls, hit.t - 0.1).box ? null : hit;
+    this.world.pointer.at(this.aimed);
+  }
+
+  // Falling off and checkpoints
+  checkCourse(now) {
+    const b = this.body, live = this.room.phase === 'live';
+    if (this.free) {
+      const zone = zoneOf(b.x, b.z);
+      if (zone !== this.zone) this.enterZone(zone);
+    }
+    const course = this.course, map = course || this.map;
+    if (this.free && course) { // the clock runs from the first jump until the finish
+      if (inStart(course, b.x, b.y, b.z)) { if (this.runStart || this.cp) { this.runStart = this.cp = 0; this.updateMarker(); } }
+      else if (!this.runStart && this.cp < course.checkpoints.length) this.runStart = now;
+    }
+    // On a course you are back as soon as you are clearly below your part of it
+    const bottom = course ? (map.floors[this.cp] ?? map.killY) - 6 : map.killY;
+    if (bottom !== undefined && b.y < bottom) {
+      if (live && this.mode.pvp && !this.spec) {
+        if (!this.fallSent) { this.fallSent = true; this.send({ t: 'fell' }); }
+        return;
+      }
+      const c = this.cp > 0 && map.checkpoints[this.cp - 1];
+      const s = c ? [c.x, c.y, c.z, c.yaw] : this.free ? spotIn(this.zone, this.lanes) : (this.spec && map.watch || map.spawns)[0];
+      this.teleport(...s);
+      return;
+    }
+    const next = course && now >= this.freezeUntil && map.checkpoints[this.cp];
+    const t = b.touched;
+    if (next && t && t.y1 === next.y && Math.abs((t.x0 + t.x1) / 2 - next.x) < 0.01 && Math.abs((t.z0 + t.z1) / 2 - next.z) < 0.01) {
+      this.sendPose(now, true); // the server checks where we stand
+      this.send({ t: 'cp', i: this.cp });
+      this.cp++;
+      if (this.cp < map.checkpoints.length) { this.hud.big('', tr('Checkpoint {0} of {1}', this.cp, map.checkpoints.length), 1200); soundManager.playHitSound(true); }
+      this.updateMarker();
+    }
+  }
+
+  updateMarker() {
+    const w = this.world, live = this.room?.phase === 'live';
+    const z = live && this.room.mode === 'koth' && this.map.zone;
+    const course = this.room && this.course, c = course && course.checkpoints[this.cp];
+    if (z) w.setMarker(z.x, z.y, z.z, z.r, 3, '#f0c24a');
+    else if (c) w.setMarker(c.x, c.y, c.z, 1.1, 14, this.cp === course.checkpoints.length - 1 ? '#ff6a3d' : '#4fb286');
+    else w.marker.visible = false;
+  }
+
+  updateRemotes(delta, now) {
+    for (const r of this.remotes.values()) {
+      const buf = r.buf, root = r.rig.root;
+      root.visible = !!r.show && buf.length > 0;
+      if (!root.visible) continue;
+      // Stay just far enough in the past to have two packets to blend: ~35 ms on a
+      // clean connection, more only when packets arrive unevenly
+      const want = Math.min(140, Math.max(35, 18 + r.jitter * 1.1));
+      r.delay = r.delay ? r.delay + (want - r.delay) * Math.min(1, delta * (want > r.delay ? 8 : 0.7)) : want;
+      // Playback time never runs backwards, so nobody twitches back when the delay changes
+      const t = r.t = Math.max(r.t || 0, now - r.offset - r.delay);
+      while (buf.length > 2 && buf[1].t <= t) buf.shift();
+      const a = buf[0], b = buf[1];
+      let p = a.p;
+      if (b) {
+        const jump = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]) > 5; // respawned at a checkpoint
+        const f = jump ? (t >= b.t ? 1 : 0) : Math.max(0, Math.min(1 + 60 / (b.t - a.t), (t - a.t) / (b.t - a.t))); // extrapolates 60 ms at most
+        const yaw = Math.atan2(Math.sin(b.p[3] - a.p[3]), Math.cos(b.p[3] - a.p[3]));
+        p = [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f, a.p[2] + (b.p[2] - a.p[2]) * f, a.p[3] + yaw * f, a.p[4] + (b.p[4] - a.p[4]) * f];
+      }
+      r.rig.pose(p[0], p[1], p[2], p[3], p[4], delta);
+    }
+  }
+}
