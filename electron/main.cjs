@@ -6,6 +6,7 @@ const os = require('os');
 const fs = require('fs');
 const { randomUUID, randomInt } = require('crypto');
 const discord = require('./discord.cjs');
+const update = require('./update.cjs');
 
 // The game was called AimLabs Pro until v2.9.0: keep using that folder, it holds the player's settings, records and coins
 const before = path.join(app.getPath('appData'), 'AimLabs Pro');
@@ -72,6 +73,7 @@ function createWindow() {
   });
 
   win.on('closed', () => app.quit()); // the hidden room window must not keep the game running
+  update.start(win);
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 

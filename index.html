@@ -89,7 +89,7 @@
         <svg class="logo-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8"/><circle cx="16" cy="16" r="7.5"/><circle cx="16" cy="16" r="2"/></svg>
         <div class="brand-text">
           <span class="brand-name"><b>VOLT</b></span>
-          <span class="brand-tag">by jeaxwd</span>
+          <span class="brand-tag"><span>by jeaxwd</span> <span id="app-version"></span></span>
         </div>
       </div>
       <nav class="nav-tabs">
@@ -101,6 +101,7 @@
         <button class="nav-btn" data-tab="settings">Settings</button>
       </nav>
       <button id="btn-back-online" class="btn-primary-action">Back to the room</button>
+      <button id="btn-update" class="btn-primary-action" hidden></button>
       <div class="header-sens-quick">
         <span class="sens-tag" id="fps-counter" title="Frames per second. Set the cap in Graphics.">-- FPS</span>
         <button id="btn-mute-toggle" class="icon-btn" title="Mute audio (M)" aria-label="Mute audio">

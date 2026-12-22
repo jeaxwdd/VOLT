@@ -19,6 +19,7 @@ import { wallet, worn, earn, onWallet, coins } from './core/wallet.js';
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
 import { MODES as ONLINE_MODES } from '../shared/maps.mjs';
+import { version } from '../package.json';
 
 // Expose THREE for debugging/console tooling
 window.THREE = THREE;
@@ -196,6 +197,18 @@ class AimGameApp {
     this.gpuName = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
     this.displayHz = 60; // the desktop app knows the real one
     window.desktop?.displayHz?.().then(hz => { if (hz > 0) this.displayHz = hz; });
+    document.getElementById('app-version').textContent = version;
+    const updateBtn = document.getElementById('btn-update');
+    let update = null;
+    const showUpdate = () => {
+      if (!update) return;
+      updateBtn.hidden = false;
+      updateBtn.textContent = update.portable ? t('Download VOLT {0}', update.version) : t('Update to {0} and restart', update.version);
+      updateBtn.title = update.portable ? '' : t('Installs by itself when you close the game.');
+    };
+    window.desktop?.onUpdate?.((info) => { update = info; showUpdate(); });
+    onLanguage(showUpdate);
+    updateBtn.addEventListener('click', () => window.desktop.installUpdate());
     this.renderer.toneMapping = THREE.NoToneMapping;
 
     // Studio reflections for the gun model only (maps keep their own lighting):

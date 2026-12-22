@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="VOLT - 3D FPS aim trainer" width="100%" />
+<img src="docs/banner.svg" alt="VOLT - FPS playground and aim trainer" width="100%" />
 
 <br/>
 
-[![Download .exe](https://img.shields.io/github/v/release/jeaxwdd/AimLabsPro?label=Download%20.exe&style=for-the-badge&color=ff6a3d&labelColor=141417&logo=windows)](https://github.com/jeaxwdd/AimLabsPro/releases/latest)
-[![Play in browser](https://img.shields.io/badge/Also%20runs%20in-any%20browser-d8d8de?style=for-the-badge&labelColor=141417&logo=googlechrome&logoColor=white)](#-play-in-the-browser-no-install)
+<a href="https://jeaxtech.org/apps/volt"><img alt="Download on jeaxtech.org" src="https://img.shields.io/badge/Download%20on-jeaxtech.org-ff6a3d?style=for-the-badge&labelColor=141417"></a>
+[![Release](https://img.shields.io/github/v/release/jeaxwdd/VOLT?label=Release&style=for-the-badge&color=d8d8de&labelColor=141417)](https://github.com/jeaxwdd/VOLT/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-8d8d96?style=for-the-badge&labelColor=141417)](LICENSE)
 
-**Warm up before ranked in 60 seconds.** Seven drills, nine weapons, six arenas and a sensitivity
-converter that makes the trainer turn *exactly* like your game. Then open a room and play your friends.
+**An FPS you hang out in.** Run parkour, train your aim, throw darts or start a match, all from one hall and in sight
+of your friends. Open a room, send the six-letter code, and you are playing. Free and open source.
 
-<img src="docs/gameplay.gif" alt="Gameplay: Gridshot, AD Strafe Tracker and Spidershot" width="88%" />
+<img src="docs/gameplay.webp" alt="VOLT gameplay: the hall, the casino, the game room, a parkour run and an aim range" width="88%" />
 
 </div>
 
@@ -19,15 +19,17 @@ converter that makes the trainer turn *exactly* like your game. Then open a room
 
 ## ⬇️ Download & play
 
-| | How | Needs |
+| | How | Updates |
 |---|---|---|
-| 🖥️ **Windows app** *(recommended)* | Download **`VOLT-x.y.z-Portable.exe`** from [**Releases**](https://github.com/jeaxwdd/AimLabsPro/releases/latest) and double-click it. | Nothing. No install, no admin rights. |
-| 📦 **Windows installer** | Download **`VOLT-x.y.z-Setup.exe`** from the same page. Installs for your user with a desktop shortcut; a newer setup updates it in place. | Nothing. No admin rights. |
-| 🌐 **Browser** | Clone / download this repo and double-click **`PLAY VOLT.bat`** — or open `dist/index.html` directly. | Chrome, Edge, Firefox, Opera, Brave |
+| 📦 **Windows app** *(recommended)* | Download **`VOLT-Setup.exe`** from [**jeaxtech.org**](https://jeaxtech.org/apps/volt) or from [Releases](https://github.com/jeaxwdd/VOLT/releases/latest). No admin rights needed. | **By itself** |
+| 🖥️ **Portable** | **`VOLT-Portable.exe`** from [Releases](https://github.com/jeaxwdd/VOLT/releases/latest): one file, no install. | Tells you when there is a new version |
+| 🌐 **Browser** | Download this repo and double-click **`PLAY VOLT.bat`**, or open `dist/index.html`. You can train and join rooms, but not open one. | By hand |
 
-> [!TIP]
-> The `.exe` runs **without vsync**: thousands of FPS uncapped, or exactly your cap (144 / 240 / 360) in **Graphics**.
-> It also shows **what you're playing on Discord** and keeps track of **how long you've played** (Profile tab).
+**Automatic updates:** the Windows app looks for a new version on jeaxtech.org when it starts, downloads it in the background
+and installs it when you close the game. A button in the top bar does it at once. Settings, records and coins stay.
+
+> [!NOTE]
+> VOLT was called **AimLabs Pro** until version 2. Install VOLT once over the old version; from then on it updates itself.
 
 > [!NOTE]
 > The exe is not code-signed, so Windows SmartScreen may show *"Windows protected your PC"* the first time →
@@ -53,7 +55,7 @@ Every drill keeps your **personal best**, and the results screen tells you when 
 
 ## 🌐 Play online with friends
 
-<img src="docs/free-room.png" alt="The Free Room: parkour behind the left windows, aim ranges behind the right ones" width="100%" />
+<img src="docs/free-room.jpg" alt="The Free Room: parkour behind the left windows, aim ranges behind the right ones" width="100%" />
 
 The game opens on the **Free Room**: one big hall where everybody does what they like, in sight of the others.
 
@@ -99,7 +101,7 @@ Pick a chip, look at a button and click or press **E**. Coins and things are sav
 
 | | |
 |---|---|
-| <img src="docs/free-aim.png" alt="In an aim range" /> | <img src="docs/free-watch.png" alt="Watching a friend run a course" /> |
+| <img src="docs/free-aim.jpg" alt="In an aim range" /> | <img src="docs/free-watch.jpg" alt="Watching a friend run a course" /> |
 
 The room runs on the host's PC and everybody connects straight to it (WebRTC, free, no data limit). Free public relays only
 introduce the players to each other. Some networks, mostly mobile ones, do not allow direct connections; then the address of
@@ -134,10 +136,9 @@ every map, and aim at where you were a moment ago, so dodging works.
 
 Everyone has 100 health and one body hitbox: there are no headshot kills. In fights recoil cannot be switched off.
 
-| | |
-|---|---|
-| <img src="docs/online-duel.png" alt="1v1 duel on Skybridge" /> | <img src="docs/online-parkour.png" alt="Parkour race on Rookie Run" /> |
-| <img src="docs/online-watch.png" alt="Watching a 2v2 from the viewing room" /> | <img src="docs/online-training.png" alt="Training Hall with targets and bots" /> |
+| | | |
+|---|---|---|
+| <img src="docs/online-coop.jpg" alt="Team vs Bots on Courtyard" /> | <img src="docs/online-parkour.jpg" alt="Parkour race on Harbor Run" /> | <img src="docs/online-training.jpg" alt="Training Hall with targets and bots" /> |
 
 > [!NOTE]
 > Rooms are made for playing with people you know. The server checks health, score and fire rate, but it has no anti-cheat.
@@ -197,7 +198,7 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | | |
 |---|---|
 | <img src="docs/menu-training.png" alt="Drill select" /> | <img src="docs/menu-arenas.png" alt="Arenas" /> |
-| <img src="docs/play-strafe-tracker.png" alt="Strafe Tracker" /> | <img src="docs/gameover.png" alt="Results screen" /> |
+| <img src="docs/play-strafe-tracker.jpg" alt="Strafe Tracker" /> | <img src="docs/gameover.png" alt="Results screen" /> |
 
 </details>
 
@@ -253,13 +254,16 @@ server/                     online room (runs inside the app or on its own)
 shared/                     movement, maps, modes and the Free Room, used by both sides
 electron/main.cjs           desktop wrapper (window, FPS switches, room hosting)
 src/online/p2p.js           room codes: direct connections between players
+electron/update.cjs         automatic updates from jeaxtech.org
 electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 ```
 
 ## 📝 What's new
 
-**v2.9.1**
+**v3.0**
 - **New name: VOLT** (it was AimLabs Pro). The setup replaces the old version; settings, records and coins stay.
+- **Automatic updates** from [jeaxtech.org](https://jeaxtech.org/apps/volt): you never have to download a new version by hand again.
+- The version number is shown under the logo.
 
 **v2.9**
 - **Game room** next to the Free Room: basketball, bowling, darts and table football.

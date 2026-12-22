@@ -1,8 +1,8 @@
 {
   "name": "volt",
   "productName": "VOLT",
-  "version": "2.9.1",
-  "description": "3D FPS aim trainer: flick, tracking and reflex drills with exact CS2 / Valorant / Apex / Overwatch sensitivity matching.",
+  "version": "3.0.0",
+  "description": "VOLT: FPS playground with parkour, aim training, mini games and online rooms for you and your friends.",
   "author": "jeaxwd",
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "node tests/sensitivity.test.mjs && node tests/quality.test.mjs && node tests/recoil.test.mjs && node tests/maps.test.mjs && node tests/server.test.mjs && node tests/casino.test.mjs && node tests/arcade.test.mjs",
     "server": "node server/server.mjs",
     "app": "npm run build && electron .",
-    "dist:exe": "npm run build && electron-builder --win"
+    "dist:exe": "npm run build && electron-builder --win --publish never"
   },
   "devDependencies": {
     "canvas-confetti": "^1.9.4",
@@ -27,6 +27,10 @@
   },
   "build": {
     "appId": "com.jeaxwd.aimlabspro",
+    "publish": {
+      "provider": "generic",
+      "url": "https://jeaxtech.org/update/volt"
+    },
     "productName": "VOLT",
     "directories": {
       "output": "release"
@@ -54,6 +58,7 @@
     }
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ws": "^8.23.4"
   }
 }

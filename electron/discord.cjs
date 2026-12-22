@@ -5,8 +5,8 @@
 const net = require('net');
 
 const CLIENT_ID = '';
-const ICON = 'https://raw.githubusercontent.com/jeaxwdd/AimLabsPro/main/electron/icon.png';
-const REPO = 'https://github.com/jeaxwdd/AimLabsPro';
+const ICON = 'https://raw.githubusercontent.com/jeaxwdd/VOLT/main/electron/icon.png';
+const REPO = 'https://github.com/jeaxwdd/VOLT';
 
 let sock = null;
 let ready = false;
