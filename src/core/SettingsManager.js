@@ -16,6 +16,11 @@ export const DEFAULT_SETTINGS = {
   invertY: false,
   rawInput: true,
 
+  // Recoil: 'cs2' (fixed spray pattern), 'valorant' (first shots accurate, bullets
+  // spread while the crosshair stays), 'classic' (vertical climb), 'off'
+  recoilStyle: 'cs2',
+  recoilScale: 1.0,
+
   // Camera & FOV
   fov: 103, // 103 Overwatch/Valorant standard, CS 90 Hor+ = ~106
 
@@ -46,12 +51,14 @@ export const DEFAULT_SETTINGS = {
   bests: {}, // personal best score per drill id
   targetSizeMult: 1.0,
   graphicsQuality: 'high', // 'ultra', 'high', 'medium', 'low', 'potato'
+  autoQuality: true,      // lower the resolution by itself when the graphics card is too slow
   resolutionScale: 1.0,   // 0.67, 0.75, 1.0, 1.25
   particleDensity: 'full', // 'full', 'reduced', 'off'
   maxFps: 'unlimited',     // 'unlimited', '240', '144', '120', '60', '30'
   showFps: true,
   maxDecals: 35,
-  infiniteAmmo: false
+  infiniteAmmo: false,
+  language: '' // 'en' or 'tr'; empty = follow the system
 };
 
 export class SettingsManager {

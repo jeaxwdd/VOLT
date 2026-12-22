@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { AutoQuality, GpuQueue, LEVELS } from '../src/core/AutoQuality.js';
+
+const feed = (q, n, ...a) => { for (let i = 0; i < n; i++) q.sample(...a); return q.level; };
+
+assert.equal(feed(new AutoQuality(), 100, 900, 144, 0), 0, 'fast card keeps full quality');
+assert.equal(feed(new AutoQuality(), 100, 40, 144, 0), 0, 'slow processor: resolution is left alone');
+assert.equal(feed(new AutoQuality(), 2, 40, 144, 1), 0, 'a short dip changes nothing');
+assert.equal(feed(new AutoQuality(), 100, 40, 144, 1), LEVELS.length - 1, 'slow card goes down to the last level and stops');
+
+// A card that manages the target at level 1 but not at 0 must not bounce for ever
+const q = new AutoQuality();
+let changes = 0;
+for (let i = 0; i < 1000; i++) if (q.sample(q.level ? 144 : 90, 144, q.level ? 0 : 1)) changes++;
+assert.equal(q.level, 1);
+assert.equal(changes, 3);
+
+// Queue: frame N waits for frame N-2 and for no other, and never when the card is done
+let done = false;
+const drawn = [], read = [];
+let bound = null, id = 0;
+const gpu = new GpuQueue({
+  SIGNALED: 1, isContextLost: () => false, createBuffer: () => ({ id: id++ }), bindBuffer: (_, b) => { bound = b; }, bufferData() {}, flush() {},
+  readPixels: () => drawn.push(bound.id), fenceSync: () => ({}), deleteSync() {}, getSyncParameter: () => (done ? 1 : 0), getBufferSubData: () => read.push(bound.id)
+});
+for (let i = 0; i < 4; i++) { gpu.wait(); gpu.push(); }
+assert.deepEqual(drawn, [0, 1, 0, 1]);
+assert.deepEqual(read, [0, 1]);
+done = true;
+gpu.wait();
+assert.equal(read.length, 2);
+console.log('quality: all checks passed');

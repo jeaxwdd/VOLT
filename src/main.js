@@ -1,16 +1,25 @@
 import './style.css';
 import * as THREE from 'three';
+import { WeaponMeshBuilder } from './weapons/WeaponMeshBuilder.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import confetti from 'canvas-confetti';
 import { soundManager } from './audio/SoundEngine.js';
 import { settingsManager } from './core/SettingsManager.js';
+import { GpuQueue, AutoQuality, LEVELS } from './core/AutoQuality.js';
 import { ParticleSystem } from './core/ParticleSystem.js';
 import { MapManager, MAP_DEFINITIONS } from './environment/MapManager.js';
 import { WEAPON_DEFINITIONS } from './weapons/WeaponDefinitions.js';
+import { weaponImages, makeWeaponImages } from './weapons/weaponImages.js';
 import { WeaponController } from './weapons/WeaponController.js';
 import { MODES_CONFIG } from './gamemodes/GameModesConfig.js';
 import { TargetManager } from './gamemodes/TargetManager.js';
 import { ScoreSystem } from './gamemodes/ScoreSystem.js';
 import { CrosshairRenderer } from './ui/CrosshairRenderer.js';
+import { wallet, worn, earn, onWallet, coins } from './core/wallet.js';
+import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
+import { setupOnlineMenu } from './online/OnlineMenu.js';
+import { MODES as ONLINE_MODES } from '../shared/maps.mjs';
+import { version } from '../package.json';
 
 // Expose THREE for debugging/console tooling
 window.THREE = THREE;
@@ -18,10 +27,13 @@ window.THREE = THREE;
 class AimGameApp {
   constructor() {
     window.aimGameApp = this;
+    scanPage(); // before anything fills the page
+    this.untranslated = missing; // for the UI test
     try {
       this.cacheDomElements();
       this.initState();
       this.initManagers();
+      this.initPlayStats();
     } catch (err) {
       console.error('INITIALIZATION ERROR:', err);
       this.initializationError = err;
@@ -31,12 +43,15 @@ class AimGameApp {
     this.isPaused = false;
     this.isInspecting = false;
     this.isCountingDown = false;
+    this.online = null; // OnlineGame while connected to a room
 
     try {
       this.setupUI();
+      this.onlineMenu = setupOnlineMenu(this);
       this.setupPointerLock();
       this.renderCrosshairs();
       this.updateSensitivityDisplays();
+      this.setupLanguage();
       this.openSettingsTabFromHash();
     } catch (err) {
       console.error('UI INITIALIZATION ERROR:', err);
@@ -46,7 +61,26 @@ class AimGameApp {
     // Start Animation Loop (always starts so the menu background is alive)
     this.lastTime = performance.now();
     this.animate = this.animate.bind(this);
+    this.gpuWaits = 0;
+    this.lastFrameRenderTime = performance.now();
     requestAnimationFrame(this.animate);
+  }
+
+  // Settings has four pages behind one button of the main menu
+  showTab(id) {
+    const nav = document.getElementById('settings-nav');
+    const inSettings = !!nav.querySelector(`[data-tab="${id}"]`);
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${id}`));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === (inSettings ? 'settings' : id)));
+    nav.classList.toggle('hidden', !inSettings);
+    nav.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    if (id === 'weapons' && !this.picturing) {
+      this.picturing = true;
+      makeWeaponImages(this.renderer, this.weaponController.meshes, (gun) => {
+        const img = document.querySelector(`[data-weapon="${gun}"] .weapon-pic`);
+        if (img) img.src = weaponImages[gun];
+      }).catch(err => console.error('Weapon pictures:', err));
+    }
   }
 
   openSettingsTabFromHash() {
@@ -55,11 +89,7 @@ class AimGameApp {
     const tabId = match[1];
     // Isolated settings entry: keep only the requested tab visible
     document.getElementById('ui-overlay')?.classList.add('settings-only');
-    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-    document.getElementById(`tab-${tabId}`)?.classList.add('active');
-    document.querySelectorAll('.nav-btn').forEach(b => {
-      b.classList.toggle('active', b.getAttribute('data-tab') === tabId);
-    });
+    this.showTab(tabId);
     return true;
   }
 
@@ -82,8 +112,6 @@ class AimGameApp {
     this.hudScoreEl = document.getElementById('hud-score');
     this.hudAccuracyEl = document.getElementById('hud-accuracy');
     this.hudStreakEl = document.getElementById('hud-streak');
-    this.hudKpsEl = document.getElementById('hud-kps');
-    this.hudRtEl = document.getElementById('hud-rt');
     this.hudTimerEl = document.getElementById('hud-timer');
     this.ammoBoxEl = document.querySelector('.hud-ammo-box');
     this.hudStreakLabelEl = document.querySelector('.streak-box .hud-label');
@@ -137,7 +165,9 @@ class AimGameApp {
 
     // Load initial map
     this.mapManager.loadMap(this.selectedMapId);
+    this.applyQuality();
     this.weaponController.setMeshHidden(true); // menu first
+    onWallet(() => this.weaponController.dress());
 
     // Pre-warm particle/tracer shaders behind the menu so the first shot of the
     // session doesn't pay a one-time shader compile
@@ -158,10 +188,48 @@ class AimGameApp {
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     
-    // User configurable or optimal resolution scale
-    const userScale = settingsManager.get('resolutionScale') || 1.0;
-    this.renderer.setPixelRatio(userScale);
+    this.renderer.setPixelRatio(settingsManager.get('resolutionScale') || 1.0);
+    // Reading shader logs makes the game wait for the driver on every new shader
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
+    const gl = this.renderer.getContext();
+    this.gpuQueue = new GpuQueue(gl);
+    this.autoQuality = new AutoQuality();
+    this.gpuName = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    this.displayHz = 60; // the desktop app knows the real one
+    window.desktop?.displayHz?.().then(hz => { if (hz > 0) this.displayHz = hz; });
+    document.getElementById('app-version').textContent = version;
+    const updateBtn = document.getElementById('btn-update');
+    let update = null;
+    const showUpdate = () => {
+      if (!update) return;
+      updateBtn.hidden = false;
+      updateBtn.textContent = update.portable ? t('Download VOLT {0}', update.version) : t('Update to {0} and restart', update.version);
+      updateBtn.title = update.portable ? '' : t('Installs by itself when you close the game.');
+    };
+    window.desktop?.onUpdate?.((info) => { update = info; showUpdate(); });
+    onLanguage(showUpdate);
+    updateBtn.addEventListener('click', () => window.desktop.installUpdate());
     this.renderer.toneMapping = THREE.NoToneMapping;
+
+    // Studio reflections for the gun model only (maps keep their own lighting):
+    // without them metal renders almost black
+    const reflections = () => {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      WeaponMeshBuilder.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    };
+    reflections();
+
+    // The driver restarted or ran out of video memory: three.js uploads everything again
+    // by itself, except what was drawn on the card (the reflections)
+    this.canvas.addEventListener('webglcontextlost', () => {
+      this.gpuQueue.reset();
+      if (this.isPlaying && !this.isPaused) document.exitPointerLock?.(); // pauses
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      reflections();
+      this.weaponController.rebuildMeshes();
+    });
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070a10);
@@ -186,6 +254,25 @@ class AimGameApp {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
+  }
+
+  // Chosen render scale and preset, lowered further by automatic quality when it is on
+  applyQuality() {
+    const auto = LEVELS[settingsManager.get('autoQuality') ? this.autoQuality.level : 0];
+    this.renderer.setPixelRatio((settingsManager.get('resolutionScale') || 1) * auto.scale);
+    this.mapManager.setSimple(auto.simple || ['low', 'potato'].includes(settingsManager.get('graphicsQuality')));
+    this.showGpuInfo();
+  }
+
+  showGpuInfo() {
+    const el = document.getElementById('gpu-info');
+    if (!el) return;
+    // "ANGLE (AMD, AMD Radeon RX 6700 XT (0x000073DF) Direct3D11 ...)" -> "AMD Radeon RX 6700 XT"
+    const name = (this.gpuName.match(/^ANGLE \([^,]*, (.*?)(?: \(0x| Direct3D|, )/)?.[1] || this.gpuName).trim();
+    const software = /swiftshader|basic render|llvmpipe|software/i.test(this.gpuName);
+    el.textContent = t('Graphics card: {0}', software ? t('none, the processor draws everything') : name)
+      + ` · ${this.canvas.width} × ${this.canvas.height}`;
+    document.getElementById('gpu-warning').classList.toggle('hidden', !software);
   }
 
   // Raw input = Chromium's unadjustedMovement (bypasses OS mouse acceleration),
@@ -252,8 +339,10 @@ class AimGameApp {
       this.weaponController.addMouseSway(deltaX, deltaY);
 
       // Camera Yaw and Pitch - direct 1:1 raw mouse input
-      this.cameraYaw -= deltaX * radPerCount;
-      this.cameraPitch -= deltaY * radPerCount * invertY;
+      // Movement against the recoil uses the recoil up first (same view, nothing left to settle)
+      const [yaw, pitch] = this.weaponController.recoil.absorb(-deltaX * radPerCount, -deltaY * radPerCount * invertY);
+      this.cameraYaw += yaw;
+      this.cameraPitch += pitch;
 
       // Clamp vertical pitch (-89 to +89 degrees)
       const maxPitch = (Math.PI / 2) - 0.02;
@@ -271,6 +360,7 @@ class AimGameApp {
 
       if (e.button === 0) {
         // Left Click: Shoot
+        this.online?.trigger();
         this.weaponController.startShooting();
       } else if (e.button === 2) {
         // Right Click: ADS
@@ -280,6 +370,7 @@ class AimGameApp {
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
+        this.online?.release();
         this.weaponController.stopShooting();
       } else if (e.button === 2) {
         this.toggleADS(false);
@@ -293,6 +384,7 @@ class AimGameApp {
     window.addEventListener('keydown', (e) => {
       // Never hijack typing inside settings fields
       if (e.code !== 'Escape' && e.target.closest?.('input, select, textarea')) return;
+      if (this.online?.key(e)) return;
       if (e.repeat && e.code !== 'KeyR') return;
 
       // 1-9: quick weapon swap mid-drill
@@ -339,7 +431,7 @@ class AimGameApp {
     const def = this.weaponController.currentDef;
 
     if (enable) {
-      if (!this.isPlaying || this.isPaused) return;
+      if (!this.isPlaying || this.isPaused || this.weaponController.disabled) return;
       if (def.scopeType === 'sniper') {
         this.sniperScope.classList.remove('hidden');
         if (this.crosshairCanvas) this.crosshairCanvas.style.opacity = '0';
@@ -350,14 +442,49 @@ class AimGameApp {
       this.sniperScope.classList.add('hidden');
       if (this.crosshairCanvas) this.crosshairCanvas.style.opacity = '1';
       if (this.weaponController.weaponMesh) {
-        this.weaponController.weaponMesh.visible = true;
+        this.weaponController.weaponMesh.visible = !this.weaponController.meshHidden;
       }
       this.camera.fov = settingsManager.get('fov') || 103;
     }
     this.camera.updateProjectionMatrix();
   }
 
+  // Everything the scripts wrote themselves is drawn again; index.html texts are handled in i18n.js
+  setupLanguage() {
+    const buttons = document.querySelectorAll('[data-lang]');
+    buttons.forEach(b => b.addEventListener('click', () => { soundManager.playUIClick(); setLanguage(b.dataset.lang); }));
+    onLanguage(() => {
+      buttons.forEach(b => b.classList.toggle('selected', b.dataset.lang === lang()));
+      this.populateModes();
+      this.populateWeapons();
+      this.populateMaps();
+      this.updateMuteUI();
+      this.updateInfiniteAmmoHUD();
+      this.renderProfile();
+      document.getElementById('hud-weapon-category').textContent = t(WEAPON_DEFINITIONS[this.selectedWeaponId].category);
+      document.getElementById('inspect-arena-bar')?.remove(); // rebuilt when it is opened again
+      this.setPauseTexts();
+      this.updatePresence();
+      const o = this.online;
+      if (o?.room) {
+        o.hud.menuKey = null;
+        o.hud.refresh();
+        if (o.free) o.drawBoards(performance.now());
+      }
+    });
+    applyLanguage();
+  }
+
+  // The pause window doubles as the room menu online (OnlineHud.fillMenu writes its title)
+  setPauseTexts() {
+    document.getElementById('btn-pause-to-menu').textContent = t(this.online ? 'Leave' : 'Main menu');
+    if (this.online) return;
+    document.getElementById('pause-title').textContent = t('Paused');
+    document.getElementById('pause-subtitle').textContent = t('Press Esc or Resume to continue.');
+  }
+
   toggleInfiniteAmmo() {
+    if (this.online) return; // the room decides
     const next = !this.weaponController.infiniteAmmo;
     this.weaponController.setInfiniteAmmo(next);
     settingsManager.set('infiniteAmmo', next);
@@ -378,15 +505,14 @@ class AimGameApp {
     const stateHud = document.getElementById('hud-mute-state');
 
     if (btnHeader) {
-      btnHeader.textContent = isMuted ? '🔇' : '🔊';
-      btnHeader.title = isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)';
+      btnHeader.title = t(isMuted ? 'Unmute audio (M)' : 'Mute audio (M)');
       btnHeader.classList.toggle('is-muted', isMuted);
     }
     if (pillHud) {
       pillHud.classList.toggle('active', isMuted);
     }
     if (stateHud) {
-      stateHud.textContent = isMuted ? 'OFF' : 'ON';
+      stateHud.textContent = t(isMuted ? 'OFF' : 'ON');
     }
   }
 
@@ -395,7 +521,7 @@ class AimGameApp {
     const pill = document.getElementById('hud-infinite-ammo');
     const state = document.getElementById('hud-inf-ammo-state');
     if (pill) pill.classList.toggle('active', enabled);
-    if (state) state.textContent = enabled ? 'ON' : 'OFF';
+    if (state) state.textContent = t(enabled ? 'ON' : 'OFF');
 
     const ammoEl = document.getElementById('hud-ammo-current');
     if (ammoEl) {
@@ -405,12 +531,13 @@ class AimGameApp {
   }
 
   updateCameraRotation() {
-    this._camEuler.x = this.cameraPitch + this.weaponController.recoilPitch;
-    this._camEuler.y = this.cameraYaw + this.weaponController.recoilYaw;
+    this._camEuler.x = Math.min(Math.PI / 2 - 0.02, this.cameraPitch + this.weaponController.recoil.pitch); // recoil never flips the view over
+    this._camEuler.y = this.cameraYaw + this.weaponController.recoil.yaw;
     this.camera.quaternion.setFromEuler(this._camEuler);
   }
 
   handleShootRay(raycaster, muzzlePos) {
+    if (this.online) return this.online.shoot(raycaster.ray, muzzlePos);
     const targetMeshes = this.targetManager.getTargetMeshes();
     const mapColliders = this.mapManager.colliders;
     const modeDef = MODES_CONFIG[this.selectedModeId];
@@ -419,7 +546,7 @@ class AimGameApp {
     if (modeDef.isContinuousTracking) {
       const hit = raycaster.intersectObjects([...targetMeshes, ...mapColliders], false)[0];
       const end = hit ? hit.point : raycaster.ray.at(40, new THREE.Vector3());
-      if (settingsManager.get('bulletTracers')) this.particleSystem.createTracer(muzzlePos, end);
+      if (settingsManager.get('bulletTracers')) this.particleSystem.createTracer(muzzlePos, end, worn('trail')?.c);
       return;
     }
 
@@ -445,7 +572,7 @@ class AimGameApp {
 
         // Tracer line to hit
         if (settingsManager.get('bulletTracers')) {
-          this.particleSystem.createTracer(muzzlePos, hit.point);
+          this.particleSystem.createTracer(muzzlePos, hit.point, worn('trail')?.c);
         }
 
         // Show Hitmarker
@@ -465,7 +592,7 @@ class AimGameApp {
       this.scoreSystem.recordMiss(modeDef.penaltyPerMiss || 150);
 
       if (settingsManager.get('bulletTracers')) {
-        this.particleSystem.createTracer(muzzlePos, hit.point);
+        this.particleSystem.createTracer(muzzlePos, hit.point, worn('trail')?.c);
       }
 
       // Spark particles
@@ -482,7 +609,7 @@ class AimGameApp {
       this.scoreSystem.recordMiss(modeDef.penaltyPerMiss || 150);
       const farPoint = new THREE.Vector3().copy(raycaster.ray.origin).add(raycaster.ray.direction.clone().multiplyScalar(40));
       if (settingsManager.get('bulletTracers')) {
-        this.particleSystem.createTracer(muzzlePos, farPoint);
+        this.particleSystem.createTracer(muzzlePos, farPoint, worn('trail')?.c);
       }
       this.updateStatsHUD();
     }
@@ -540,13 +667,11 @@ class AimGameApp {
 
   showHitMarker(isCrit = false) {
     this.hitmarker.classList.remove('hitmarker-hidden');
-    // Using simple box-shadow or direct color class instead of heavy CSS drop-shadow filter
-    this.hitmarker.style.boxShadow = isCrit ? '0 0 10px #ff0055' : '0 0 8px #00f0ff';
+    this.hitmarker.classList.toggle('is-crit', isCrit);
 
     clearTimeout(this.hitmarkerTimeout);
     this.hitmarkerTimeout = setTimeout(() => {
       this.hitmarker.classList.add('hitmarker-hidden');
-      this.hitmarker.style.boxShadow = '';
     }, 80);
   }
 
@@ -563,28 +688,26 @@ class AimGameApp {
     if (this.hudAccuracyEl) this.hudAccuracyEl.textContent = `${stats.accuracy}%`;
 
     if (modeDef?.isContinuousTracking) {
-      if (this.hudStreakLabelEl && this.hudStreakLabelEl.textContent !== 'LOCK TIME') {
-        this.hudStreakLabelEl.textContent = 'LOCK TIME';
+      if (this.hudStreakLabelEl && this.hudStreakLabelEl.textContent !== t('Lock time')) {
+        this.hudStreakLabelEl.textContent = t('Lock time');
       }
-      if (this.hudAccLabelEl && this.hudAccLabelEl.textContent !== 'ON-TARGET %') {
-        this.hudAccLabelEl.textContent = 'ON-TARGET %';
+      if (this.hudAccLabelEl && this.hudAccLabelEl.textContent !== t('On target')) {
+        this.hudAccLabelEl.textContent = t('On target');
       }
       if (this.hudStreakEl) {
         this.hudStreakEl.textContent = typeof stats.maxStreak === 'string' ? stats.maxStreak : `${stats.maxStreak}s`;
       }
     } else {
-      if (this.hudStreakLabelEl && this.hudStreakLabelEl.textContent !== 'STREAK') {
-        this.hudStreakLabelEl.textContent = 'STREAK';
+      if (this.hudStreakLabelEl && this.hudStreakLabelEl.textContent !== t('Streak')) {
+        this.hudStreakLabelEl.textContent = t('Streak');
       }
-      if (this.hudAccLabelEl && this.hudAccLabelEl.textContent !== 'ACCURACY') {
-        this.hudAccLabelEl.textContent = 'ACCURACY';
+      if (this.hudAccLabelEl && this.hudAccLabelEl.textContent !== t('Accuracy')) {
+        this.hudAccLabelEl.textContent = t('Accuracy');
       }
       if (this.hudStreakEl) {
         this.hudStreakEl.textContent = `${stats.maxStreak}x`;
       }
     }
-    if (this.hudKpsEl) this.hudKpsEl.textContent = stats.kps;
-    if (this.hudRtEl) this.hudRtEl.textContent = `${stats.avgReactionTime}ms`;
   }
 
   updateAmmoHUD(current, max) {
@@ -600,21 +723,10 @@ class AimGameApp {
 
   setupUI() {
     // Navigation Tabs
-    const navButtons = document.querySelectorAll('.nav-btn');
-    const tabPanes = document.querySelectorAll('.tab-pane');
-
-    navButtons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        soundManager.playUIClick();
-        navButtons.forEach(b => b.classList.remove('active'));
-        tabPanes.forEach(p => p.classList.remove('active'));
-
-        btn.classList.add('active');
-        const targetTab = btn.getAttribute('data-tab');
-        const pane = document.getElementById(`tab-${targetTab}`);
-        if (pane) pane.classList.add('active');
-      });
-    });
+    document.querySelectorAll('.nav-btn, #settings-nav button').forEach(btn => btn.addEventListener('click', () => {
+      soundManager.playUIClick();
+      this.showTab(btn.dataset.tab);
+    }));
 
     // Populate Modes Grid
     this.populateModes();
@@ -651,11 +763,6 @@ class AimGameApp {
     }
 
     // Action Buttons
-    document.getElementById('btn-start-game').addEventListener('click', () => {
-      soundManager.playUIClick();
-      this.startCountdownAndGame();
-    });
-
     document.getElementById('btn-resume-game').addEventListener('click', () => {
       soundManager.playUIClick();
       this.resumeGame();
@@ -669,6 +776,7 @@ class AimGameApp {
 
     document.getElementById('btn-pause-to-menu').addEventListener('click', () => {
       soundManager.playUIClick();
+      if (this.online) return this.online.leave();
       this.returnToMenu();
     });
 
@@ -693,6 +801,15 @@ class AimGameApp {
       }
     });
 
+    // Room menu: settings without leaving the room
+    document.getElementById('btn-online-settings').addEventListener('click', () => {
+      soundManager.playUIClick();
+      this.pauseModal.classList.add('hidden');
+      this.uiOverlay.classList.remove('hidden');
+      document.querySelector('.nav-btn[data-tab="settings"]').click();
+    });
+    document.getElementById('btn-back-online').addEventListener('click', () => this.resumeGame());
+
     // Test Hit sound
     document.getElementById('btn-test-hitsound').addEventListener('click', () => {
       soundManager.playHitSound(true);
@@ -704,36 +821,26 @@ class AimGameApp {
     container.innerHTML = '';
 
     const diffMap = {
-      gridshot: { label: 'MED', cls: 'diff-orta' },
-      spidershot: { label: 'HARD', cls: 'diff-zor' },
-      microshot: { label: 'EXPERT', cls: 'diff-pro' },
-      tracking: { label: 'MED', cls: 'diff-orta' },
-      strafe_tracker: { label: 'DYNAMIC', cls: 'diff-zor' },
-      reflex360: { label: 'EXPERT', cls: 'diff-pro' },
-      strafing: { label: 'HARD', cls: 'diff-zor' }
+      gridshot: 'Medium', spidershot: 'Hard', microshot: 'Expert', tracking: 'Medium',
+      strafe_tracker: 'Hard', reflex360: 'Expert', strafing: 'Hard'
     };
 
-    Object.values(MODES_CONFIG).forEach(mode => {
+    Object.values(MODES_CONFIG).forEach((mode, i) => {
       const card = document.createElement('div');
       card.className = `card-item ${mode.id === this.selectedModeId ? 'selected' : ''}`;
-      const diff = diffMap[mode.id] || { label: 'MED', cls: 'diff-orta' };
+      card.style.setProperty('--i', i);
+      const best = settingsManager.get('bests')?.[mode.id] || 0;
 
       card.innerHTML = `
         <div class="card-top-row">
-          <span class="card-header-badge">${mode.category}</span>
-          <span class="diff-badge ${diff.cls}">${diff.label}</span>
+          <span class="card-header-badge">${t(mode.category)}</span>
+          <span class="diff-badge">${t(diffMap[mode.id] || 'Medium')}</span>
         </div>
-        <h3 class="card-title-text">${mode.name}</h3>
-        <p class="card-body-desc">${mode.description}</p>
-        <div class="card-specs-row">
-          <div>TIME: <span class="spec-val">${mode.duration}s</span></div>
-          <div>TARGETS: <span class="spec-val">${mode.maxTargets}</span></div>
-          <div>BEST: <span class="spec-val neon-yellow">${(settingsManager.get('bests')?.[mode.id] || 0).toLocaleString()}</span></div>
-        </div>
+        <h3 class="card-title-text">${t(mode.name)}</h3>
+        <p class="card-body-desc">${t(mode.description)}</p>
+        <div class="card-line">${best ? t('Personal best {0}', best.toLocaleString()) : t('Not played yet')}</div>
         <div class="card-bottom-actions">
-          <button type="button" class="btn-card-action btn-quick-play" data-mode="${mode.id}">
-            ⚡ PLAY DRILL
-          </button>
+          <button type="button" class="btn-card-action btn-quick-play" data-mode="${mode.id}">${t('Play')}</button>
         </div>
       `;
 
@@ -763,58 +870,26 @@ class AimGameApp {
     const container = document.getElementById('weapons-grid-container');
     container.innerHTML = '';
 
-    Object.values(WEAPON_DEFINITIONS).forEach(weapon => {
+    const ids = Object.keys(WEAPON_DEFINITIONS);
+    Object.values(WEAPON_DEFINITIONS).forEach((weapon, i) => {
       const card = document.createElement('div');
       const isSelected = weapon.id === this.selectedWeaponId;
       card.className = `card-item ${isSelected ? 'selected' : ''}`;
-
-      const dmgPct = Math.min(100, Math.round((weapon.damage / 200) * 100));
-      const ratePct = Math.min(100, Math.round((weapon.fireRate / 650) * 100));
-      const magPct = Math.min(100, Math.round((weapon.magSize / 30) * 100));
-      const recoilPct = Math.min(100, Math.round(weapon.recoilAmount * 1100));
+      card.style.setProperty('--i', i);
 
       card.innerHTML = `
         <div class="card-top-row">
-          <span class="card-header-badge">${weapon.category}</span>
-          <span class="diff-badge diff-orta">${weapon.automatic ? 'FULL-AUTO' : 'SEMI-AUTO'}</span>
+          <span class="card-header-badge">${t(weapon.category)}</span>
+          <span class="key-chip" title="${t('Hotkey')}">${ids.indexOf(weapon.id) + 1}</span>
         </div>
-        <h3 class="card-title-text">${weapon.name} <span class="key-chip">${Object.keys(WEAPON_DEFINITIONS).indexOf(weapon.id) + 1}</span></h3>
-        
-        <div class="weapon-stat-bars">
-          <div class="stat-meter-row">
-            <span class="stat-meter-label">DAMAGE</span>
-            <div class="stat-meter-track"><div class="stat-meter-fill fill-damage" style="width: ${dmgPct}%"></div></div>
-            <span class="stat-meter-val">${weapon.damage} HP</span>
-          </div>
-          <div class="stat-meter-row">
-            <span class="stat-meter-label">FIRE RATE</span>
-            <div class="stat-meter-track"><div class="stat-meter-fill fill-rate" style="width: ${ratePct}%"></div></div>
-            <span class="stat-meter-val">${weapon.fireRate} RPM</span>
-          </div>
-          <div class="stat-meter-row">
-            <span class="stat-meter-label">MAGAZINE</span>
-            <div class="stat-meter-track"><div class="stat-meter-fill fill-mag" style="width: ${magPct}%"></div></div>
-            <span class="stat-meter-val">${weapon.magSize} Rnds</span>
-          </div>
-          <div class="stat-meter-row">
-            <span class="stat-meter-label">RECOIL</span>
-            <div class="stat-meter-track"><div class="stat-meter-fill fill-recoil" style="width: ${recoilPct}%"></div></div>
-            <span class="stat-meter-val">${recoilPct > 55 ? 'High' : (recoilPct > 30 ? 'Medium' : 'Low')}</span>
-          </div>
-        </div>
-
-        <div class="card-specs-row">
-          <div>RELOAD: <span class="spec-val">${weapon.reloadTime}s</span></div>
-          <div>OPTIC: <span class="spec-val">${weapon.scopeType === 'sniper' ? 'Sniper Scope' : (weapon.adsZoom > 1.1 ? 'Holo Sight' : 'Iron Sights')}</span></div>
-        </div>
-
+        <h3 class="card-title-text">${weapon.name}</h3>
+        <img class="weapon-pic" alt="" ${weaponImages[weapon.id] ? `src="${weaponImages[weapon.id]}"` : ''} />
+        <div class="card-line">${t('{0} rpm', weapon.fireRate)} · ${t('{0} rounds', weapon.magSize)} · ${t('{0} s reload', weapon.reloadTime.toLocaleString(document.documentElement.lang || 'en'))} · ${t(weapon.automatic ? 'Auto' : 'Semi')}</div>
         <div class="card-bottom-actions">
-          <button type="button" class="btn-card-sound btn-weapon-sound" title="Play weapon audio sample">
-            🔊 AUDIO TEST
+          <button type="button" class="btn-card-sound btn-weapon-sound" title="${t('Play a shot')}">
+            <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7" fill="none"/></svg>
           </button>
-          <button type="button" class="btn-card-action btn-weapon-equip">
-            ${isSelected ? 'EQUIPPED ✓' : 'EQUIP WEAPON'}
-          </button>
+          <button type="button" class="btn-card-action btn-weapon-equip">${t(isSelected ? 'Equipped' : 'Equip')}</button>
         </div>
       `;
 
@@ -847,20 +922,23 @@ class AimGameApp {
     });
   }
 
-  selectWeapon(id) {
+  selectWeapon(id, given = false) {
     const weapon = WEAPON_DEFINITIONS[id];
     if (!weapon) return;
+    if (this.online && !given && (id === this.selectedWeaponId || !this.online.changeWeapon(id))) return;
     const wasAds = this.weaponController.isAds;
     if (wasAds) this.toggleADS(false);
     this.selectedWeaponId = id;
     this.weaponController.initWeapon(id);
+    this.online?.weaponChanged();
+    if (!this.isPlaying) this.updatePresence?.();
     document.getElementById('hud-weapon-name').textContent = weapon.name;
-    document.getElementById('hud-weapon-category').textContent = weapon.category;
+    document.getElementById('hud-weapon-category').textContent = t(weapon.category);
     document.querySelectorAll('#weapons-grid-container .card-item').forEach(c => {
       const on = c.dataset.weapon === id;
       c.classList.toggle('selected', on);
       const btn = c.querySelector('.btn-weapon-equip');
-      if (btn) btn.textContent = on ? 'EQUIPPED ✓' : 'EQUIP WEAPON';
+      if (btn) btn.textContent = t(on ? 'Equipped' : 'Equip');
     });
   }
 
@@ -868,29 +946,21 @@ class AimGameApp {
     const container = document.getElementById('maps-grid-container');
     container.innerHTML = '';
 
-    Object.values(MAP_DEFINITIONS).forEach(map => {
+    Object.values(MAP_DEFINITIONS).forEach((map, i) => {
       const card = document.createElement('div');
       const isSelected = map.id === this.selectedMapId;
       card.className = `card-item ${isSelected ? 'selected' : ''}`;
-      
+      card.style.setProperty('--i', i);
+
       card.innerHTML = `
         <div class="card-top-row">
-          <span class="card-header-badge">${map.theme.toUpperCase()} ARENA</span>
-          <span class="diff-badge diff-orta">${map.roomDimensions.width}x${map.roomDimensions.depth}m</span>
+          <span class="card-header-badge">${t({ volt: 'Dark', cyberpunk: 'Dark', synthwave: 'Dark', cs: 'Daylight', valorant: 'Bright', arctic: 'Bright' }[map.theme] || 'Arena')}</span>
         </div>
-        <h3 class="card-title-text">${map.name}</h3>
-        <p class="card-body-desc">${map.description}</p>
-        <div class="card-specs-row">
-          <div>DISTANCE: <span class="spec-val">${map.spawnDistance}m</span></div>
-          <div>LIGHTING: <span class="spec-val">${map.theme === 'aimlabs' ? 'Neon Grid' : (map.theme === 'cyberpunk' ? 'Cyber Neon' : (map.theme === 'synthwave' ? 'Synthwave Glow' : (map.theme === 'arctic' ? 'Arctic Cryo' : 'Daylight')))}</span></div>
-        </div>
+        <h3 class="card-title-text">${t(map.name)}</h3>
+        <p class="card-body-desc">${t(map.description)}</p>
         <div class="card-bottom-actions">
-          <button type="button" class="btn-card-sound btn-map-inspect" title="Freely inspect arena in 360°">
-            👁️ INSPECT ARENA
-          </button>
-          <button type="button" class="btn-card-action btn-map-select">
-            ${isSelected ? 'SELECTED ✓' : 'SELECT ARENA'}
-          </button>
+          <button type="button" class="btn-card-sound btn-map-inspect" title="${t('Look around this arena')}">${t('Inspect')}</button>
+          <button type="button" class="btn-card-action btn-map-select">${t(isSelected ? 'Selected' : 'Select')}</button>
         </div>
       `;
 
@@ -899,14 +969,15 @@ class AimGameApp {
         document.querySelectorAll('#maps-grid-container .card-item').forEach(c => {
           c.classList.remove('selected');
           const selBtn = c.querySelector('.btn-map-select');
-          if (selBtn) selBtn.textContent = 'SELECT ARENA';
+          if (selBtn) selBtn.textContent = t('Select');
         });
         card.classList.add('selected');
         const selBtn = card.querySelector('.btn-map-select');
-        if (selBtn) selBtn.textContent = 'SELECTED ✓';
+        if (selBtn) selBtn.textContent = t('Selected');
 
         this.selectedMapId = map.id;
         this.mapManager.loadMap(map.id);
+        this.updatePresence();
       };
 
       card.addEventListener('click', (e) => {
@@ -1023,6 +1094,34 @@ class AimGameApp {
       settingsManager.set('invertY', e.target.checked);
     });
 
+    // Recoil style + strength
+    const recoilDesc = {
+      cs2: 'Each gun climbs hard for about 10 bullets, then swings left and right until you stop. The view follows it: pull down and counter the swing.',
+      valorant: 'The first two bullets land on the crosshair. After that bullets climb and spread above it while the crosshair moves little. Tap and burst to stay accurate.',
+      classic: 'Climbs straight up, with no sideways swing.',
+      off: 'No recoil in drills. Online fights use the CS2 style instead.'
+    };
+    const recoilBtns = document.querySelectorAll('[data-recoil]');
+    const showRecoil = (style) => {
+      recoilBtns.forEach(b => b.classList.toggle('active', b.dataset.recoil === style));
+      document.getElementById('recoil-desc').textContent = t(recoilDesc[style] || '');
+    };
+    recoilBtns.forEach(b => b.addEventListener('click', () => {
+      soundManager.playUIClick();
+      settingsManager.set('recoilStyle', b.dataset.recoil);
+      showRecoil(b.dataset.recoil);
+    }));
+    showRecoil(settingsManager.get('recoilStyle') || 'cs2');
+    onLanguage(() => showRecoil(settingsManager.get('recoilStyle') || 'cs2'));
+    const recoilScale = document.getElementById('setting-recoil-scale');
+    const showScale = (v) => { document.getElementById('val-recoil-scale').textContent = `${Math.round(v * 100)}%`; };
+    recoilScale.value = settingsManager.get('recoilScale') ?? 1;
+    showScale(recoilScale.value);
+    recoilScale.addEventListener('input', (e) => {
+      settingsManager.set('recoilScale', parseFloat(e.target.value));
+      showScale(e.target.value);
+    });
+
     fovRange.addEventListener('input', (e) => {
       const val = parseInt(e.target.value);
       document.getElementById('val-fov').textContent = `${val}°`;
@@ -1105,7 +1204,7 @@ class AimGameApp {
         if (resScale) resScale.value = scale;
         document.getElementById('val-resolution-scale').textContent = `${Math.round(scale * 100)}%`;
         settingsManager.set('resolutionScale', scale);
-        this.renderer.setPixelRatio(scale);
+        this.applyQuality();
       });
     });
 
@@ -1123,14 +1222,15 @@ class AimGameApp {
       const hexLabel = document.getElementById('val-target-color-hex');
       const saved = settingsManager.get('targetColor');
       targetColorCustom.value = saved || '#00f0ff';
-      hexLabel.textContent = saved || 'Drill default';
+      hexLabel.textContent = saved || t('Drill default');
+      onLanguage(() => { hexLabel.textContent = settingsManager.get('targetColor') || t('Drill default'); });
       targetColorCustom.addEventListener('input', (e) => {
         hexLabel.textContent = e.target.value;
         settingsManager.set('targetColor', e.target.value);
       });
       document.getElementById('btn-target-color-reset')?.addEventListener('click', () => {
         settingsManager.set('targetColor', '');
-        hexLabel.textContent = 'Drill default';
+        hexLabel.textContent = t('Drill default');
       });
     }
 
@@ -1138,37 +1238,13 @@ class AimGameApp {
     const particleDensity = document.getElementById('setting-particle-density');
 
     const applyGraphicsPreset = (q) => {
-      if (q === 'ultra') {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
-        if (resScale) { resScale.value = 1.25; document.getElementById('val-resolution-scale').textContent = '125%'; }
-        if (particleDensity) particleDensity.value = 'full';
-        settingsManager.set('particleDensity', 'full');
-        settingsManager.set('resolutionScale', 1.25);
-      } else if (q === 'high') {
-        this.renderer.setPixelRatio(1.0);
-        if (resScale) { resScale.value = 1.0; document.getElementById('val-resolution-scale').textContent = '100%'; }
-        if (particleDensity) particleDensity.value = 'full';
-        settingsManager.set('particleDensity', 'full');
-        settingsManager.set('resolutionScale', 1.0);
-      } else if (q === 'medium') {
-        this.renderer.setPixelRatio(0.85);
-        if (resScale) { resScale.value = 0.85; document.getElementById('val-resolution-scale').textContent = '85%'; }
-        if (particleDensity) particleDensity.value = 'reduced';
-        settingsManager.set('particleDensity', 'reduced');
-        settingsManager.set('resolutionScale', 0.85);
-      } else if (q === 'low') {
-        this.renderer.setPixelRatio(0.75);
-        if (resScale) { resScale.value = 0.75; document.getElementById('val-resolution-scale').textContent = '75%'; }
-        if (particleDensity) particleDensity.value = 'reduced';
-        settingsManager.set('particleDensity', 'reduced');
-        settingsManager.set('resolutionScale', 0.75);
-      } else if (q === 'potato') {
-        this.renderer.setPixelRatio(0.6);
-        if (resScale) { resScale.value = 0.6; document.getElementById('val-resolution-scale').textContent = '60%'; }
-        if (particleDensity) particleDensity.value = 'off';
-        settingsManager.set('particleDensity', 'off');
-        settingsManager.set('resolutionScale', 0.6);
-      }
+      const [scale, particles] = { ultra: [1.25, 'full'], high: [1, 'full'], medium: [0.85, 'reduced'], low: [0.75, 'reduced'], potato: [0.6, 'off'] }[q];
+      if (resScale) resScale.value = scale;
+      document.getElementById('val-resolution-scale').textContent = `${Math.round(scale * 100)}%`;
+      if (particleDensity) particleDensity.value = particles;
+      settingsManager.set('particleDensity', particles);
+      settingsManager.set('resolutionScale', scale);
+      this.applyQuality();
     };
 
     if (graphicsQuality) {
@@ -1180,6 +1256,18 @@ class AimGameApp {
       });
     }
 
+    const autoQuality = document.getElementById('setting-auto-quality');
+    if (autoQuality) {
+      autoQuality.checked = settingsManager.get('autoQuality');
+      autoQuality.addEventListener('change', () => {
+        settingsManager.set('autoQuality', autoQuality.checked);
+        this.autoQuality = new AutoQuality();
+        this.applyQuality();
+      });
+      window.addEventListener('resize', () => this.showGpuInfo());
+      onLanguage(() => this.showGpuInfo());
+    }
+
     if (resScale) {
       resScale.value = settingsManager.get('resolutionScale') || 1.0;
       document.getElementById('val-resolution-scale').textContent = `${Math.round(resScale.value * 100)}%`;
@@ -1187,7 +1275,7 @@ class AimGameApp {
         const scale = parseFloat(e.target.value);
         document.getElementById('val-resolution-scale').textContent = `${Math.round(scale * 100)}%`;
         settingsManager.set('resolutionScale', scale);
-        this.renderer.setPixelRatio(scale);
+        this.applyQuality();
       });
     }
 
@@ -1319,10 +1407,10 @@ class AimGameApp {
     const sens = settingsManager.get('inGameSens');
     const cm360 = settingsManager.calculateCmPer360();
 
-    document.getElementById('quick-cm360').textContent = `${cm360} cm / 360°`;
+
     const pauseCm = document.getElementById('pause-cm360');
     if (pauseCm) pauseCm.textContent = `${cm360} cm/360°`;
-    document.getElementById('conv-cm').textContent = `${cm360} cm / 360°`;
+    document.getElementById('conv-cm').textContent = `${cm360} cm`;
 
     document.getElementById('conv-cs2').textContent = settingsManager.convertSens(curSource, 'cs2', sens);
     document.getElementById('conv-val').textContent = settingsManager.convertSens(curSource, 'valorant', sens);
@@ -1346,6 +1434,7 @@ class AimGameApp {
     this.weaponController.stopShooting();
     if (this.weaponController.isAds) this.toggleADS(false);
     this.weaponController.initWeapon(this.selectedWeaponId); // fresh magazine
+    this.weaponController.resetRecoil();
     this.particleSystem.clearAll();
     // Lock now, while we still have the click's user activation
     this.lockPointer();
@@ -1377,7 +1466,7 @@ class AimGameApp {
         this.countdownNumber.textContent = count;
         soundManager.playCountdown();
       } else if (count === 0) {
-        this.countdownNumber.textContent = 'GO!';
+        this.countdownNumber.textContent = t('GO');
         soundManager.playCountdownStart();
       } else {
         clearInterval(countInterval);
@@ -1386,6 +1475,70 @@ class AimGameApp {
         this.startGameplay();
       }
     }, 850);
+  }
+
+  // Playtime: counted while the window is visible, saved every 15 s and on exit
+  initPlayStats() {
+    this.stats = { total: 0, training: 0, online: 0, runs: 0, shots: 0, modes: {}, ...settingsManager.get('stats') };
+    this.statsSavedAt = performance.now();
+    window.addEventListener('beforeunload', () => settingsManager.set('stats', this.stats));
+    document.querySelector('.nav-btn[data-tab="profile"]')?.addEventListener('click', () => this.renderProfile());
+    this.renderProfile();
+    this.updatePresence();
+  }
+
+  tickPlayStats(delta, now) {
+    if (document.hidden) return;
+    this.stats.total += delta;
+    if (this.online) this.stats.online += delta;
+    else if (this.isPlaying && !this.isPaused) {
+      this.stats.training += delta;
+      const m = this.stats.modes[this.selectedModeId] ||= { time: 0, runs: 0 };
+      m.time += delta;
+    }
+    if (now - this.statsSavedAt > 15000) {
+      this.statsSavedAt = now;
+      settingsManager.set('stats', this.stats);
+      this.renderProfile();
+    }
+  }
+
+  renderProfile() {
+    document.getElementById('pf-coins').textContent = coins(wallet().coins);
+    const fmt = (sec) => {
+      const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+      return h ? t('{0}h {1}m', h, m) : t('{0}m', m);
+    };
+    const st = this.stats;
+
+    document.getElementById('pf-total').textContent = fmt(st.total);
+    document.getElementById('pf-training').textContent = fmt(st.training);
+    document.getElementById('pf-online').textContent = fmt(st.online);
+    document.getElementById('pf-runs').textContent = st.runs.toLocaleString();
+    document.getElementById('pf-shots').textContent = st.shots.toLocaleString();
+    const bests = settingsManager.get('bests') || {};
+    document.getElementById('pf-modes').innerHTML = Object.values(MODES_CONFIG).map(mode => {
+      const m = st.modes[mode.id] || { time: 0, runs: 0 };
+      return `<tr><td>${t(mode.name)}</td><td>${fmt(m.time)}</td><td>${m.runs}</td><td>${bests[mode.id] ? bests[mode.id].toLocaleString() : '—'}</td></tr>`;
+    }).join('');
+  }
+
+  // Discord Rich Presence (desktop app only; window.desktop comes from electron/preload.cjs)
+  updatePresence(state = 'menu', extra = '') {
+    if (!window.desktop?.setPresence) return;
+    const mode = MODES_CONFIG[this.selectedModeId];
+    const weapon = WEAPON_DEFINITIONS[this.selectedWeaponId]?.name;
+    const map = t(MAP_DEFINITIONS[this.selectedMapId]?.name);
+    const room = this.online?.room;
+    if (this.online && !room) return;
+    const p = room
+      ? { details: room.phase === 'lobby' ? t('Online: in the Free Room') : t('Online: {0}', t(ONLINE_MODES[room.mode].name)), state: t('{0} of {1} players', room.players.length, room.max), start: this.onlineSince }
+      : state === 'playing'
+      ? { details: t(mode.name), state: `${weapon} · ${map}`, start: Date.now() }
+      : state === 'results'
+        ? { details: t('{0}: {1} points', t(mode.name), extra), state: t('Looking at results') }
+        : { details: t('In the menu'), state: `${weapon} · ${map}` };
+    window.desktop.setPresence({ ...p, button: t('Get VOLT') });
   }
 
   startGameplay() {
@@ -1400,6 +1553,7 @@ class AimGameApp {
     this.scoreSystem.startSession();
     this.targetManager.populateTargets();
     this.updateStatsHUD(true);
+    this.updatePresence('playing');
     // The timer itself runs in animate(): frame-accurate and frozen while paused
   }
 
@@ -1421,10 +1575,13 @@ class AimGameApp {
     if (pauseSens) pauseSens.value = settingsManager.get('inGameSens');
     this.updateSensitivityDisplays();
     this.pauseModal.classList.remove('hidden');
+    this.online?.hud.fillMenu();
   }
 
   resumeGame() {
     this.isPaused = false;
+    if (this.online) this.uiOverlay.classList.add('hidden'); // settings opened from the room
+    document.activeElement?.blur?.(); // or Space would press the last button
     this.pauseModal.classList.add('hidden');
     this.lockPointer();
   }
@@ -1443,7 +1600,15 @@ class AimGameApp {
     const stats = this.scoreSystem.getStatsSummary();
     const mode = MODES_CONFIG[this.selectedModeId];
 
-    document.getElementById('summary-mode-name').textContent = mode.name;
+    this.stats.runs++;
+    this.stats.shots += (stats.hits || 0) + (stats.misses || 0);
+    (this.stats.modes[mode.id] ||= { time: 0, runs: 0 }).runs++;
+    settingsManager.set('stats', this.stats);
+    earn(Math.min(150, mode.isContinuousTracking ? (parseFloat(stats.trackingTimeOn) || 0) * 3 : stats.hits)); // coins for the casino
+    this.renderProfile();
+    this.updatePresence('results', stats.score.toLocaleString());
+
+    document.getElementById('summary-mode-name').textContent = t(mode.name);
     document.getElementById('summary-score').textContent = stats.score.toLocaleString();
     document.getElementById('summary-accuracy').textContent = `${stats.accuracy}%`;
 
@@ -1452,14 +1617,14 @@ class AimGameApp {
     const hmVal = document.getElementById('summary-hits-misses');
     const streakCell = document.querySelector('.stats-matrix .stat-cell:nth-child(4) .stat-name');
     if (mode?.isContinuousTracking) {
-      if (hmCell) hmCell.textContent = 'Track On / Off (sec)';
+      if (hmCell) hmCell.textContent = t('On / off target');
       if (hmVal) hmVal.textContent = `${stats.trackingTimeOn}s / ${(mode.duration - parseFloat(stats.trackingTimeOn)).toFixed(1)}s`;
-      if (streakCell) streakCell.textContent = 'Max Lock Streak';
+      if (streakCell) streakCell.textContent = t('Longest lock');
       document.getElementById('summary-streak').textContent = typeof stats.maxStreak === 'string' ? stats.maxStreak : `${stats.maxStreak}s`;
     } else {
-      if (hmCell) hmCell.textContent = 'Hits / Misses';
+      if (hmCell) hmCell.textContent = t('Hits / misses');
       if (hmVal) hmVal.textContent = `${stats.hits} / ${stats.misses}`;
-      if (streakCell) streakCell.textContent = 'Max Streak';
+      if (streakCell) streakCell.textContent = t('Best streak');
       document.getElementById('summary-streak').textContent = `${stats.maxStreak}x`;
     }
 
@@ -1478,8 +1643,8 @@ class AimGameApp {
     const bestEl = document.getElementById('summary-best');
     if (bestEl) {
       bestEl.textContent = isNewBest
-        ? (prevBest ? `NEW PERSONAL BEST! (+${(stats.score - prevBest).toLocaleString()})` : 'FIRST RECORD SET!')
-        : `Personal best: ${prevBest.toLocaleString()}`;
+        ? (prevBest ? t('New personal best +{0}', (stats.score - prevBest).toLocaleString()) : t('First record set'))
+        : t('Personal best {0}', prevBest.toLocaleString());
       bestEl.classList.toggle('is-new-best', isNewBest);
     }
 
@@ -1489,11 +1654,65 @@ class AimGameApp {
 
     if (isNewBest && stats.score > 0) {
       confetti({
-        particleCount: 120,
+        particleCount: 90,
         spread: 70,
-        origin: { y: 0.6 }
+        origin: { y: 0.6 },
+        colors: ['#ff6a3d', '#ffffff', '#ffb199']
       });
     }
+  }
+
+  // ---------- online ----------
+  enterOnline(game) {
+    this.online = game;
+    this.onlineSince = Date.now();
+    // A drill or free look may have been started while the connection was opening
+    clearInterval(this.countInterval);
+    this.isCountingDown = this.isInspecting = false;
+    this.countdownOverlay.classList.add('hidden');
+    this.gameoverModal.classList.add('hidden');
+    document.getElementById('inspect-arena-bar')?.classList.add('hidden');
+    this.weaponController.stopShooting();
+    this.targetManager.clearAllTargets();
+    this.offlineView = { infinite: this.weaponController.infiniteAmmo, weapon: this.selectedWeaponId };
+    this.particleSystem.clearAll();
+    this.particleSystem.scene = game.world.scene;
+    game.world.scene.add(this.camera); // the camera carries the gun and its lights
+    document.body.classList.add('is-online');
+    this.setPauseTexts();
+    this.setMenuMode(false);
+    this.uiOverlay.classList.add('hidden');
+    this.pauseModal.classList.add('hidden');
+    this.gameHud.classList.remove('hidden');
+    this.isPlaying = true;
+    this.isPaused = false;
+    document.activeElement?.blur?.();
+    this.renderer.compile(game.world.scene, this.camera);
+    this.lockPointer();
+  }
+
+  exitOnline(why) {
+    this.particleSystem.clearAll();
+    this.particleSystem.scene = this.scene;
+    this.scene.add(this.camera);
+    this.camera.position.set(0, 1.8, 2);
+    this.cameraPitch = 0;
+    this.weaponController.disabled = false;
+    this.weaponController.fairRecoil = false;
+    this.weaponController.moveSpread = 0;
+    this.weaponController.resetRecoil();
+    this.online = null;
+    this.selectWeapon(this.offlineView.weapon);
+    this.weaponController.setInfiniteAmmo(this.offlineView.infinite);
+    this.updateInfiniteAmmoHUD();
+    document.body.classList.remove('is-online');
+    this.ammoBoxEl.classList.remove('hidden');
+    document.getElementById('online-menu').replaceChildren();
+    this.setPauseTexts();
+    settingsManager.set('stats', this.stats);
+    this.returnToMenu();
+    document.querySelector('.nav-btn[data-tab="online"]').click();
+    this.onlineMenu.status(why, !!why);
   }
 
   returnToMenu() {
@@ -1513,6 +1732,7 @@ class AimGameApp {
     this.gameoverModal.classList.add('hidden');
     this.uiOverlay.classList.remove('hidden');
     this.setMenuMode(true);
+    this.updatePresence();
   }
 
   // Menus: no crosshair, no viewmodel. Inspect mode keeps the crosshair as a look-dot.
@@ -1531,10 +1751,8 @@ class AimGameApp {
       pill.id = 'inspect-arena-bar';
       pill.className = 'inspect-arena-bar';
       pill.innerHTML = `
-        <div class="inspect-text">👁️ <b>Arena Free-Look Mode:</b> Click canvas to look around freely.</div>
-        <button type="button" id="btn-close-inspect" class="btn-primary-action" style="padding: 7px 18px; font-size: 13px;">
-          RETURN TO MENU (ESC)
-        </button>
+        <div class="inspect-text"><b>${t('Free look')}</b> ${t('Click to look around')}</div>
+        <button type="button" id="btn-close-inspect" class="btn-secondary">${t('Back to menu (Esc)')}</button>
       `;
       document.body.appendChild(pill);
       document.getElementById('btn-close-inspect').addEventListener('click', () => {
@@ -1554,26 +1772,43 @@ class AimGameApp {
     if (document.exitPointerLock) document.exitPointerLock();
   }
 
-  animate() {
-    requestAnimationFrame(this.animate);
-
+  // Frame pacing. Skipping rAF ticks to honour a cap starves Chromium's frame
+  // scheduler (a 240 cap ran at ~110 FPS in the exe), so instead we sleep until
+  // the next frame is due and only then ask for a frame.
+  scheduleFrame() {
+    let cap = settingsManager.get('maxFps') || 'unlimited';
+    // Menus don't need thousands of FPS: keep them at the cap, 240 at most
+    if (!this.isPlaying && !this.isInspecting && (cap === 'unlimited' || +cap > 240)) cap = '240';
+    // Light scenes (parkour) reach 3000+ FPS and fill the GPU queue, which then blocks for up to 80 ms
+    if (cap === 'unlimited') cap = '1000';
+    // Nobody is looking (another window is in front): leave the graphics card to that window
+    if (!document.hasFocus() && (!this.isPlaying || this.isPaused)) cap = Math.min(+cap, this.online ? 60 : 30);
+    // Fixed schedule (due += interval): an early or late frame shortens or stretches
+    // the next wait, so the average lands exactly on the cap
     const now = performance.now();
-
-    // User Configurable FPS Cap
-    let fpsLimit = settingsManager.get('maxFps') || 'unlimited';
-    // Menus don't need 1000+ FPS (desktop build runs without vsync): save power
-    if (!this.isPlaying && !this.isInspecting && (fpsLimit === 'unlimited' || +fpsLimit > 60)) fpsLimit = '60';
-    if (fpsLimit !== 'unlimited') {
-      const targetFps = parseInt(fpsLimit, 10);
-      if (targetFps > 0 && this.lastFrameRenderTime) {
-        // Short-circuit this rAF tick whenever we are ahead of the frame budget.
-        // (±1ms tolerance keeps 60Hz monitors from halving to 30 FPS.)
-        const minFrameInterval = 1000 / targetFps;
-        if (now - this.lastFrameRenderTime < minFrameInterval - 1.0) {
-          return; // Skip rendering this frame to honor FPS limit
-        }
-      }
+    const interval = 1000 / +cap;
+    this.frameDue = Math.max((this.frameDue || now) + interval, now - interval);
+    const wait = this.frameDue - now;
+    // While playing, ask for the next frame at once and hold it until it is due: after an idle
+    // gap Chromium often delivers a frame ~18 ms late. Costs CPU, so menus and low caps sleep.
+    if (this.isPlaying && !this.isPaused && interval < 9) {
+      return requestAnimationFrame(() => { while (performance.now() < this.frameDue); this.animate(); });
     }
+    if (wait > 1) setTimeout(() => requestAnimationFrame(this.animate), wait - 1);
+    else requestAnimationFrame(this.animate);
+  }
+
+  animate() {
+    try {
+      this.renderFrame();
+    } finally {
+      this.scheduleFrame();
+    }
+  }
+
+  renderFrame() {
+    if (this.gpuQueue.wait()) this.gpuWaits++; // first, so the frame uses the newest mouse input
+    const now = performance.now();
 
     // Reset the measurement window anchor for the frame counter
     this.lastFrameRenderTime = now;
@@ -1581,8 +1816,11 @@ class AimGameApp {
 
     const delta = Math.min((now - this.lastTime) / 1000, 0.1);
     this.lastTime = now;
+    this.tickPlayStats(delta, now);
 
-    if (this.isPlaying && !this.isPaused) {
+    if (this.online) {
+      this.online.update(delta, now);
+    } else if (this.isPlaying && !this.isPaused) {
       this.targetManager.update(delta);
       this.weaponController.update(delta);
       this.particleSystem.update(delta);
@@ -1592,12 +1830,6 @@ class AimGameApp {
       const modeDef = MODES_CONFIG[this.selectedModeId];
       if (modeDef?.isContinuousTracking) {
         this.updateContinuousTracking(delta, now);
-      }
-
-      const reloading = this.weaponController.isReloading;
-      if (reloading !== this._wasReloading) {
-        this._wasReloading = reloading;
-        this.ammoBoxEl?.classList.toggle('is-reloading', reloading);
       }
 
       this.tickTimer(delta);
@@ -1610,12 +1842,23 @@ class AimGameApp {
       this.particleSystem.update(delta);
     }
 
+    const reloading = this.weaponController.isReloading;
+    if (reloading !== this._wasReloading) {
+      this._wasReloading = reloading;
+      this.ammoBoxEl?.classList.toggle('is-reloading', reloading);
+    }
+
     // Accurate Live FPS update every 500ms (average of rendered frames)
     if (now - this.fpsLastTime >= 500) {
       const elapsedMs = now - this.fpsLastTime;
       if (this.fpsFrames > 0 && elapsedMs > 0) {
         this.currentFps = Math.round((this.fpsFrames * 1000) / elapsedMs);
       }
+      if (settingsManager.get('autoQuality') && document.hasFocus()) {
+        const target = Math.min(+settingsManager.get('maxFps') || Infinity, this.displayHz, 144);
+        if (this.autoQuality.sample(this.currentFps, target, this.gpuWaits / this.fpsFrames)) this.applyQuality();
+      }
+      this.gpuWaits = 0;
       this.fpsFrames = 0;
       this.fpsLastTime = now;
       const showFps = settingsManager.get('showFps') !== false;
@@ -1625,11 +1868,13 @@ class AimGameApp {
       }
       if (this.fpsElHud) {
         this.fpsElHud.textContent = this.currentFps;
+        this.fpsElHud.parentElement.classList.toggle('hidden', !showFps);
       }
     }
 
     this.particleSystem.pointScale.value = this.canvas.height / 2; // follows resize / render scale
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.online ? this.online.world.scene : this.scene, this.camera);
+    this.gpuQueue.push();
   }
 }
 

@@ -1,44 +1,64 @@
 {
-  "name": "aimlabs-pro",
-  "productName": "AimLabs Pro",
-  "version": "2.0.1",
-  "description": "3D FPS aim trainer: flick, tracking and reflex drills with exact CS2 / Valorant / Apex / Overwatch sensitivity matching.",
+  "name": "volt",
+  "productName": "VOLT",
+  "version": "3.0.0",
+  "description": "VOLT: FPS playground with parkour, aim training, mini games and online rooms for you and your friends.",
   "author": "jeaxwd",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --mode bridge",
     "preview": "vite preview",
-    "test": "node tests/sensitivity.test.mjs",
-    "app": "vite build && electron .",
-    "dist:exe": "vite build && electron-builder --win portable"
+    "test": "node tests/sensitivity.test.mjs && node tests/quality.test.mjs && node tests/recoil.test.mjs && node tests/maps.test.mjs && node tests/server.test.mjs && node tests/casino.test.mjs && node tests/arcade.test.mjs",
+    "server": "node server/server.mjs",
+    "app": "npm run build && electron .",
+    "dist:exe": "npm run build && electron-builder --win --publish never"
   },
   "devDependencies": {
     "canvas-confetti": "^1.9.4",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "three": "^0.187.0",
+    "trystero": "^0.27.0",
     "vite": "^8.3.5",
     "vite-plugin-singlefile": "^2.3.4"
   },
   "build": {
     "appId": "com.jeaxwd.aimlabspro",
-    "productName": "AimLabs Pro",
+    "publish": {
+      "provider": "generic",
+      "url": "https://jeaxtech.org/update/volt"
+    },
+    "productName": "VOLT",
     "directories": {
       "output": "release"
     },
     "files": [
-      "dist/index.html",
-      "electron/**"
+      "dist/*.html",
+      "electron/**",
+      "server/**",
+      "shared/**"
     ],
     "win": {
-      "target": "portable",
+      "target": [
+        "portable",
+        "nsis"
+      ],
       "icon": "electron/icon.png"
     },
     "portable": {
-      "artifactName": "AimLabsPro-${version}-Portable.exe"
+      "artifactName": "VOLT-${version}-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "VOLT-${version}-Setup.exe",
+      "createDesktopShortcut": "always",
+      "shortcutName": "VOLT"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "ws": "^8.23.4"
   }
 }

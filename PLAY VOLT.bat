@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
-title AIMLABS PRO ULTIMATE
+title VOLT
 cd /d "%~dp0"
 
 :: =====================================================
-::  AIMLABS PRO - ONE-CLICK LAUNCHER
+::  VOLT - ONE-CLICK LAUNCHER
 ::  No Python. No Node.js. No npm install. No downloads.
 ::  The whole game is embedded in dist\index.html.
 ::  Opens the game in a REAL BROWSER - never in a text
@@ -24,7 +24,7 @@ if not exist "dist\index.html" (
 set "GAME_URL=file:///%~dp0dist\index.html"
 set "GAME_URL=%GAME_URL:\=/%"
 
-echo Starting AIMLABS PRO ULTIMATE...
+echo Starting VOLT...
 
 :: -----------------------------------------------------
 :: 1. Embed the helper PowerShell script right here, then
@@ -32,7 +32,7 @@ echo Starting AIMLABS PRO ULTIMATE...
 ::    URL handler Windows itself uses) and opens the game
 ::    in it. PowerShell ships with every Windows 10/11.
 :: -----------------------------------------------------
-set "HELPER=%TEMP%\aimlabs-launch.ps1"
+set "HELPER=%TEMP%\volt-launch.ps1"
 >"%HELPER%" echo $ErrorActionPreference = 'SilentlyContinue'
 >>"%HELPER%" echo $u = $env:GAME_URL
 >>"%HELPER%" echo $p = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice').ProgId

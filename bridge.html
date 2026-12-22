@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>VOLT room</title>
+<!-- Runs in a hidden window of the host's game: a slow frame there must not delay the guests -->
+<script type="module">
+  import { openDoors } from './src/online/p2p.js';
+  const q = new URLSearchParams(location.hash.slice(1));
+  openDoors(q.get('code'), +q.get('port')).then(ok => { window.reached = ok; });
+</script>

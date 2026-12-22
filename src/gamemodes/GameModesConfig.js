@@ -1,8 +1,8 @@
 export const MODES_CONFIG = {
   gridshot: {
     id: 'gridshot',
-    name: 'Gridshot (Ultimate)',
-    category: 'Flick / Speed',
+    name: 'Gridshot',
+    category: 'Flick · Speed',
     duration: 60,
     maxTargets: 3,
     targetRadius: 0.65,
@@ -12,12 +12,12 @@ export const MODES_CONFIG = {
     penaltyPerMiss: 150,
     isTracking: false,
     moving: false,
-    description: 'Aimlabs classic! 3 static targets constantly respawn. Maximize speed and consistency.'
+    description: 'Three targets on a wall, each hit spawns the next. The standard warm-up for speed and consistency.'
   },
   spidershot: {
     id: 'spidershot',
-    name: 'Spidershot (Precision)',
-    category: 'Flick / Range',
+    name: 'Spidershot',
+    category: 'Flick · Range',
     duration: 60,
     maxTargets: 1, // Central to outer flick
     targetRadius: 0.5,
@@ -28,12 +28,12 @@ export const MODES_CONFIG = {
     isTracking: false,
     moving: false,
     spiderPattern: true,
-    description: 'Rapid flick training from center to random outer points. Develops reflex and spatial accuracy.'
+    description: 'Alternates between a center target and one at a random spot. Trains long flicks and coming back to center.'
   },
   microshot: {
     id: 'microshot',
-    name: 'Microshot (Micro-Adjustment)',
-    category: 'Precision / CS2',
+    name: 'Microshot',
+    category: 'Precision',
     duration: 60,
     maxTargets: 2,
     targetRadius: 0.28, // Small micro targets
@@ -43,12 +43,12 @@ export const MODES_CONFIG = {
     penaltyPerMiss: 250,
     isTracking: false,
     moving: false,
-    description: 'Small micro targets. Ideal for CS2 & Valorant headshot micro-adjustments and crosshair placement.'
+    description: 'Tiny, close-together targets. Small, controlled corrections like a head-level adjustment.'
   },
   tracking: {
     id: 'tracking',
-    name: 'Sphere Tracking (Smoothness)',
-    category: 'Tracking / Smoothness',
+    name: 'Sphere Tracking',
+    category: 'Tracking',
     duration: 60,
     maxTargets: 1,
     targetRadius: 0.7,
@@ -60,12 +60,12 @@ export const MODES_CONFIG = {
     isContinuousTracking: true, // hold the crosshair on the sphere; shooting is optional
     moving: true,
     moveSpeed: 6.5,
-    description: 'Keep your crosshair smoothly locked onto the moving sphere. Trains tracking smoothness and control.'
+    description: 'Keep the crosshair on a sphere that drifts and changes direction. Scored by time on target.'
   },
   reflex360: {
     id: 'reflex360',
-    name: 'Reflex 360 (Surround)',
-    category: 'Reflex / 360',
+    name: 'Reflex 360',
+    category: 'Reflex · 360°',
     duration: 60,
     maxTargets: 4,
     targetRadius: 0.6,
@@ -76,12 +76,12 @@ export const MODES_CONFIG = {
     isTracking: false,
     moving: false,
     surround360: true, // Targets appear all around 360 degrees
-    description: 'Flick and eliminate targets appearing all around you in 360 degrees. Improves wide turns and awareness.'
+    description: 'Targets appear all around you. Trains wide turns and finding targets outside your view.'
   },
   strafing: {
     id: 'strafing',
-    name: 'Strafe Targets (Dynamic)',
-    category: 'Dynamic / AD Strafe',
+    name: 'Strafe Targets',
+    category: 'Moving targets',
     duration: 60,
     maxTargets: 3,
     targetRadius: 0.55,
@@ -92,12 +92,12 @@ export const MODES_CONFIG = {
     isTracking: false,
     moving: true,
     moveSpeed: 4.8,
-    description: 'Shoot dynamic targets performing AD strafing movements. Replicates competitive CS & Valorant enemy motion.'
+    description: 'Targets strafe left and right like players do. Click timing on moving targets.'
   },
   strafe_tracker: {
     id: 'strafe_tracker',
-    name: 'AD Strafe Tracker (Humanoid)',
-    category: 'Tracking / Enemy AD',
+    name: 'Strafe Tracker',
+    category: 'Tracking',
     duration: 60,
     maxTargets: 1,
     targetRadius: 1.1,
@@ -110,6 +110,6 @@ export const MODES_CONFIG = {
     isHumanoid: true, // 3D Humanoid character (head, torso, arms, legs)
     moving: true,
     moveSpeed: 5.2,
-    description: 'Track a moving humanoid enemy performing erratic A-D strafes and direction changes. Lock your crosshair on target!'
+    description: 'Follow a humanoid bot doing unpredictable A-D strafes. Scored by time on target.'
   }
 };

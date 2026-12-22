@@ -1,12 +1,12 @@
 ===================================================================
-             AIMLABS PRO ULTIMATE - HOW TO PLAY
+             VOLT - HOW TO PLAY
 ===================================================================
 
-EASIEST: download AimLabsPro-x.y.z-Portable.exe from
-https://github.com/jeaxwdd/AimLabsPro/releases and double-click it.
+EASIEST: download VOLT-Setup.exe from
+https://jeaxtech.org/apps/volt and open it. It updates itself.
 
 HOW TO START (browser version)
-1. Double-click "PLAY AIMLABS.bat"
+1. Double-click "PLAY VOLT.bat"
 2. Your default browser opens the game automatically.
    (Alternatively, double-clicking dist\index.html directly also works!)
 
