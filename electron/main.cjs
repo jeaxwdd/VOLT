@@ -3,8 +3,13 @@
 const { app, BrowserWindow, Menu, shell, ipcMain, screen } = require('electron');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const { randomUUID, randomInt } = require('crypto');
 const discord = require('./discord.cjs');
+
+// The game was called AimLabs Pro until v2.9.0: keep using that folder, it holds the player's settings, records and coins
+const before = path.join(app.getPath('appData'), 'AimLabs Pro');
+if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir') && fs.existsSync(before)) app.setPath('userData', before);
 
 // Let the in-game FPS cap decide the frame rate (240/360Hz monitors)
 app.commandLine.appendSwitch('disable-frame-rate-limit');
@@ -28,7 +33,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 640,
-    title: 'AimLabs Pro',
+    title: 'VOLT',
     backgroundColor: '#0a0c10',
     icon: path.join(__dirname, 'icon.png'),
     show: false,

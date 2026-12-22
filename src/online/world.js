@@ -335,7 +335,7 @@ function emblem() {
     for (let k = 0; k < 4; k++) { g.rotate(Math.PI / 2); g.fillStyle = '#ff6a3d'; g.fillRect(-13, 190, 26, 130); }
     g.beginPath(); g.arc(0, 0, 44, 0, 7); g.fillStyle = '#ff6a3d'; g.fill();
     g.fillStyle = '#e9ecf2'; g.font = `600 46px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const text of ['FREE ROOM', 'AIMLABS PRO']) { [...text].forEach((ch, i) => { g.save(); g.rotate((i - (text.length - 1) / 2) * 0.115); g.fillText(ch, 0, -376); g.restore(); }); g.rotate(Math.PI); }
+    for (const text of ['FREE ROOM', 'VOLT']) { [...text].forEach((ch, i) => { g.save(); g.rotate((i - (text.length - 1) / 2) * 0.115); g.fillText(ch, 0, -376); g.restore(); }); g.rotate(Math.PI); }
   });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
   m.position.y = 0.012;

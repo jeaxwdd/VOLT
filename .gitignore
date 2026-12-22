@@ -21,4 +21,4 @@ capture_all_tabs.mjs
 !docs/*.png
 !electron/icon.png
 
-# dist/ IS committed: PLAY AIMLABS.bat runs the game from it without any build
+# dist/ IS committed: PLAY VOLT.bat runs the game from it without any build

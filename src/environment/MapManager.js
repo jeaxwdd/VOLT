@@ -4,7 +4,7 @@ export const MAP_DEFINITIONS = {
   gridshot_arena: {
     id: 'gridshot_arena',
     name: 'Grid Arena',
-    theme: 'aimlabs',
+    theme: 'volt',
     description: 'Dark room with a lit grid wall. High contrast, nothing to distract you.',
     wallColor: 0x111625,
     floorColor: 0x090d16,
@@ -100,7 +100,7 @@ export class MapManager {
     this.clearMap();
     const def = MAP_DEFINITIONS[mapId] || MAP_DEFINITIONS.gridshot_arena;
     this.currentMapId = def.id;
-    const theme = THEMES[def.theme] || THEMES.aimlabs;
+    const theme = THEMES[def.theme] || THEMES.volt;
     const { width, height, depth } = def.roomDimensions;
 
     this.buildRoom(def, theme);
@@ -246,7 +246,7 @@ export class MapManager {
 // wall: [grid, bg, line, divisions, roughness, metalness]; side: [color, roughness, metalness]
 // spots: [color, intensity, x, z]
 const THEMES = {
-  aimlabs: {
+  volt: {
     floor: [0x00f0ff, 0x090d16, 2, 16, 4, 0.2, 0.7],
     wall: [0x00f0ff, 0x141a29, 1, 16, 0.4, 0.5],
     side: [0x101624, 0.7, 0.3],

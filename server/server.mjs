@@ -1,4 +1,4 @@
-// AimLabs Pro game server: one server = one room. The desktop app starts it when
+// VOLT game server: one server = one room. The desktop app starts it when
 // you create a room; `npm run server` runs it on its own.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ export async function startServer({ port = DEFAULT_PORT, page = null, ...opts } 
     if (url === '/info') { // shows whether a room is open here
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({
-        game: 'aimlabs-pro', v: PROTOCOL, name: room.name, players: room.humans().length, max: room.max, locked: !!room.password,
+        game: 'volt', v: PROTOCOL, name: room.name, players: room.humans().length, max: room.max, locked: !!room.password,
         mode: MODES[room.mode].name, phase: room.phase
       }));
     }
@@ -83,7 +83,7 @@ export async function startServer({ port = DEFAULT_PORT, page = null, ...opts } 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , port, name, password] = process.argv;
   const s = await startServer({
-    port: +port || DEFAULT_PORT, name: name || 'AimLabs room', password, maxPlayers: 12,
+    port: +port || DEFAULT_PORT, name: name || 'VOLT room', password, maxPlayers: 12,
     page: new URL('../dist/index.html', import.meta.url)
   });
   console.log(`Room open on port ${s.port}. Join with <this PC's address>:${s.port}`);

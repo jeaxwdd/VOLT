@@ -1,7 +1,7 @@
 {
-  "name": "aimlabs-pro",
-  "productName": "AimLabs Pro",
-  "version": "2.9.0",
+  "name": "volt",
+  "productName": "VOLT",
+  "version": "2.9.1",
   "description": "3D FPS aim trainer: flick, tracking and reflex drills with exact CS2 / Valorant / Apex / Overwatch sensitivity matching.",
   "author": "jeaxwd",
   "license": "MIT",
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "com.jeaxwd.aimlabspro",
-    "productName": "AimLabs Pro",
+    "productName": "VOLT",
     "directories": {
       "output": "release"
     },
@@ -45,12 +45,12 @@
       "icon": "electron/icon.png"
     },
     "portable": {
-      "artifactName": "AimLabsPro-${version}-Portable.exe"
+      "artifactName": "VOLT-${version}-Portable.exe"
     },
     "nsis": {
-      "artifactName": "AimLabsPro-${version}-Setup.exe",
+      "artifactName": "VOLT-${version}-Setup.exe",
       "createDesktopShortcut": "always",
-      "shortcutName": "AimLabs Pro"
+      "shortcutName": "VOLT"
     }
   },
   "dependencies": {

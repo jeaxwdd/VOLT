@@ -1,5 +1,5 @@
 // Discord Rich Presence over Discord's local IPC pipe (no extra dependency).
-// Shows "Playing AimLabs Pro" with the current drill, weapon and elapsed time.
+// Shows "Playing VOLT" with the current drill, weapon and elapsed time.
 // The name and picture Discord shows come from the Discord application below
 // (https://discord.com/developers/applications -> your app -> Application ID).
 const net = require('net');
@@ -33,7 +33,7 @@ function flush() {
         details: p.details,
         state: p.state,
         timestamps: { start: p.start || opened },
-        assets: { large_image: ICON, large_text: 'AimLabs Pro' },
+        assets: { large_image: ICON, large_text: 'VOLT' },
         buttons: [{ label: p.button, url: REPO }]
       }
     }
@@ -75,7 +75,7 @@ function setPresence(p) {
   pending = {
     details: String(p.details || '').slice(0, 120),
     state: String(p.state || '').slice(0, 120),
-    button: String(p.button || 'Get AimLabs Pro').slice(0, 32),
+    button: String(p.button || 'Get VOLT').slice(0, 32),
     start: Number(p.start) || 0
   };
   flush();

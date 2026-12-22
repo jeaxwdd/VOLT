@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title AIMLABS PRO ULTIMATE
+title VOLT
 cd /d "%~dp0"
 
 :: Default Node.js commands (re-resolved below if node is not on PATH)
@@ -27,7 +27,7 @@ if errorlevel 1 (
 )
 
 echo ===================================================================
-echo             AIMLABS PRO ULTIMATE - FPS AIM TRAINER
+echo             VOLT - FPS AIM TRAINER
 echo ===================================================================
 echo.
 

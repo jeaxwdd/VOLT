@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="AimLabs Pro - 3D FPS aim trainer" width="100%" />
+<img src="docs/banner.svg" alt="VOLT - 3D FPS aim trainer" width="100%" />
 
 <br/>
 
@@ -21,9 +21,9 @@ converter that makes the trainer turn *exactly* like your game. Then open a room
 
 | | How | Needs |
 |---|---|---|
-| 🖥️ **Windows app** *(recommended)* | Download **`AimLabsPro-x.y.z-Portable.exe`** from [**Releases**](https://github.com/jeaxwdd/AimLabsPro/releases/latest) and double-click it. | Nothing. No install, no admin rights. |
-| 📦 **Windows installer** | Download **`AimLabsPro-x.y.z-Setup.exe`** from the same page. Installs for your user with a desktop shortcut; a newer setup updates it in place. | Nothing. No admin rights. |
-| 🌐 **Browser** | Clone / download this repo and double-click **`PLAY AIMLABS.bat`** — or open `dist/index.html` directly. | Chrome, Edge, Firefox, Opera, Brave |
+| 🖥️ **Windows app** *(recommended)* | Download **`VOLT-x.y.z-Portable.exe`** from [**Releases**](https://github.com/jeaxwdd/AimLabsPro/releases/latest) and double-click it. | Nothing. No install, no admin rights. |
+| 📦 **Windows installer** | Download **`VOLT-x.y.z-Setup.exe`** from the same page. Installs for your user with a desktop shortcut; a newer setup updates it in place. | Nothing. No admin rights. |
+| 🌐 **Browser** | Clone / download this repo and double-click **`PLAY VOLT.bat`** — or open `dist/index.html` directly. | Chrome, Edge, Firefox, Opera, Brave |
 
 > [!TIP]
 > The `.exe` runs **without vsync**: thousands of FPS uncapped, or exactly your cap (144 / 240 / 360) in **Graphics**.
@@ -182,7 +182,7 @@ sensitivity box with ±10 % buttons.
 
 The **Profile** tab shows total time played, time spent in drills, drills finished, shots fired and a per-drill
 breakdown with your best scores; total time is also shown in the top bar. In the desktop app your Discord status
-shows **Playing AimLabs Pro** with the current drill, weapon and arena.
+shows **Playing VOLT** with the current drill, weapon and arena.
 
 ## ✛ Crosshair lab
 
@@ -257,6 +257,9 @@ electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 ```
 
 ## 📝 What's new
+
+**v2.9.1**
+- **New name: VOLT** (it was AimLabs Pro). The setup replaces the old version; settings, records and coins stay.
 
 **v2.9**
 - **Game room** next to the Free Room: basketball, bowling, darts and table football.

@@ -941,7 +941,7 @@ class AimGameApp {
 
       card.innerHTML = `
         <div class="card-top-row">
-          <span class="card-header-badge">${t({ aimlabs: 'Dark', cyberpunk: 'Dark', synthwave: 'Dark', cs: 'Daylight', valorant: 'Bright', arctic: 'Bright' }[map.theme] || 'Arena')}</span>
+          <span class="card-header-badge">${t({ volt: 'Dark', cyberpunk: 'Dark', synthwave: 'Dark', cs: 'Daylight', valorant: 'Bright', arctic: 'Bright' }[map.theme] || 'Arena')}</span>
         </div>
         <h3 class="card-title-text">${t(map.name)}</h3>
         <p class="card-body-desc">${t(map.description)}</p>
@@ -1525,7 +1525,7 @@ class AimGameApp {
       : state === 'results'
         ? { details: t('{0}: {1} points', t(mode.name), extra), state: t('Looking at results') }
         : { details: t('In the menu'), state: `${weapon} · ${map}` };
-    window.desktop.setPresence({ ...p, button: t('Get AimLabs Pro') });
+    window.desktop.setPresence({ ...p, button: t('Get VOLT') });
   }
 
   startGameplay() {

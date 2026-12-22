@@ -143,11 +143,11 @@ export const TR = {
   'Cancel start': 'Başlatmayı iptal et', 'Start match': 'Maçı başlat', 'Not ready': 'Hazır değilim', Ready: 'Hazırım', 'Start now': 'Hemen başlat', 'Let the host pick': 'Oda sahibi seçsin', 'Let everyone vote': 'Herkes oylasın', 'Vote: back to the room': 'Oy ver: odaya dön',
 
   // Discord
-  'Online: {0}': 'Çevrimiçi: {0}', '{0}: {1} points': '{0}: {1} puan', 'Looking at results': 'Sonuçlara bakıyor', 'In the menu': 'Menüde', 'Get AimLabs Pro': "AimLabs Pro'yu indir",
+  'Online: {0}': 'Çevrimiçi: {0}', '{0}: {1} points': '{0}: {1} puan', 'Looking at results': 'Sonuçlara bakıyor', 'In the menu': 'Menüde', 'Get VOLT': "VOLT'u indir",
 
   // initial values and texts that are the same in both languages
   '0m': '0 dk', '-10%': '-%10', '+10%': '+%10', 'cm / 360°': 'cm / 360°', '-- cm/360°': '-- cm/360°', '-- FPS': '-- FPS', FPS: 'FPS', Ping: 'Ping', Port: 'Port', Esc: 'Esc', Ultra: 'Ultra',
-  AimLabs: 'AimLabs', Pro: 'Pro', CS2: 'CS2', Valorant: 'Valorant', 'Overwatch 2': 'Overwatch 2', 'Counter-Strike 2': 'Counter-Strike 2', 'Apex Legends': 'Apex Legends', 'AK-47': 'AK-47',
+  VOLT: 'VOLT', CS2: 'CS2', Valorant: 'Valorant', 'Overwatch 2': 'Overwatch 2', 'Counter-Strike 2': 'Counter-Strike 2', 'Apex Legends': 'Apex Legends', 'AK-47': 'AK-47',
   English: 'English', 'Türkçe': 'Türkçe', '41.6 cm': '41.6 cm', '0ms': '0ms', '10px': '10px', '2px': '2px', '4px': '4px',
 
   // simpler menus, new courses
