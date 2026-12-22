@@ -4,7 +4,7 @@ import { box } from './maps.mjs';
 
 export const START_COINS = 5000, CHIPS = [10, 50, 100, 500, 1000, 5000], MAX_BET = 50000, HELP = { below: 100, coins: 300, every: 120000 };
 // What playing the rest of the game earns
-export const PAY = { kill: 15, win: 150, match: 30, checkpoint: 2, jump: { easy: 0.7, normal: 1, hard: 1.5 }, aim: 150 };
+export const PAY = { kill: 15, win: 150, match: 30, checkpoint: 2, jump: { easy: 0.7, normal: 1, hard: 1.5 }, aim: 150, podium: [400, 200, 100], record: 300, better: 100 }; // podium: a race on a course; record: taken from somebody else
 
 // ---------- cards: 0-51, 0-12 = ace to king of spades, then hearts, diamonds, clubs ----------
 export const rank = (c) => c % 13, suit = (c) => Math.floor(c / 13);
@@ -105,7 +105,7 @@ export const minesPay = (mines, open) => { let m = 0.98; for (let i = 0; i < ope
 
 // ---------- things to buy ----------
 export const RARITY = [{ name: 'Common', color: '#8fa3bf' }, { name: 'Rare', color: '#4b8bff' }, { name: 'Epic', color: '#b05cff' }, { name: 'Legendary', color: '#f5b93a' }];
-export const SLOTS = { hat: 'Hats', face: 'Faces', outfit: 'Clothes', back: 'Back', skin: 'Weapon skins', glove: 'Gloves', trail: 'Bullet trails' };
+export const SLOTS = { hat: 'Hats', face: 'Faces', outfit: 'Clothes', back: 'Back', skin: 'Weapon skins', knife: 'Knife skins', glove: 'Gloves', trail: 'Bullet trails' };
 const item = (slot, r, name, price, extra) => ({ slot, r, name, price, ...extra });
 export const ITEMS = {
   cap: item('hat', 0, 'Baseball Cap', 400), beanie: item('hat', 0, 'Beanie', 400), party: item('hat', 0, 'Party Hat', 600), headset: item('hat', 0, 'Headset', 700),
@@ -144,13 +144,17 @@ export const ITEMS = {
   holo: item('skin', 3, 'Hologram', 24000, { c: '#b8a5ff' }), blackgold: item('skin', 3, 'Black and Gold', 30000, { c: '#a8842f' }),
   black_g: item('glove', 0, 'Sand Gloves', 300, { c: '#c9ad80' }), orange_g: item('glove', 1, 'Orange Gloves', 1200, { c: '#e8792a' }), ice_g: item('glove', 1, 'Ice Gloves', 1300, { c: '#9adcf5' }), toxic_g: item('glove', 2, 'Toxic Gloves', 3800, { c: '#9be82a' }),
   blood_g: item('glove', 2, 'Crimson Gloves', 3800, { c: '#8a0f1e' }), silver_g: item('glove', 3, 'Silver Gloves', 10000, { c: '#d5dce6' }),
+  k_forest: item('knife', 0, 'Forest', 700, { c: '#56663a' }), k_night: item('knife', 0, 'Night', 800, { c: '#2a3350' }), k_rust: item('knife', 0, 'Rust', 900, { c: '#9a5a30' }), k_blue: item('knife', 0, 'Blue Steel', 1200, { c: '#4a6a94' }),
+  k_ultra: item('knife', 1, 'Ultraviolet', 3000, { c: '#6a3fc0' }), k_damas: item('knife', 1, 'Damascus Steel', 3200, { c: '#9aa0a8' }), k_hard: item('knife', 1, 'Case Hardened', 3500, { c: '#4f86c4' }), k_web: item('knife', 1, 'Crimson Web', 3800, { c: '#a01624' }),
+  k_slaughter: item('knife', 2, 'Slaughter', 8000, { c: '#d02a34' }), k_tiger: item('knife', 2, 'Tiger Tooth', 9000, { c: '#f0a020' }), k_aqua: item('knife', 2, 'Deep Sea', 9000, { c: '#1fa8b8' }), k_cosmic: item('knife', 2, 'Cosmic', 10000, { c: '#8a3fd0' }), k_neon: item('knife', 2, 'Neon Edge', 11000, { c: '#38f0c8' }),
+  k_fade: item('knife', 3, 'Fade', 22000, { c: '#f07ab0' }), k_marble: item('knife', 3, 'Marble Fade', 26000, { c: '#e04a4a' }), k_ruby: item('knife', 3, 'Blood Ruby', 30000, { c: '#e01030' }), k_sapphire: item('knife', 3, 'Sapphire', 34000, { c: '#1a50f0' }), k_pearl: item('knife', 3, 'Black Pearl', 40000, { c: '#3a2a5a' }), k_dragon: item('knife', 3, 'Golden Dragon', 50000, { c: '#e0b040' }),
   torange: item('trail', 0, 'Orange Trail', 500, { c: '#ff9a3d' }), tcyan: item('trail', 1, 'Ice Trail', 1500, { c: '#8cf0ff' }), tlime: item('trail', 1, 'Acid Trail', 1500, { c: '#c6ff3d' }), tblack: item('trail', 2, 'Shadow Trail', 4000, { c: '#5a4a7a' }),
   tfire: item('trail', 2, 'Fire Trail', 4500, { c: '#ff5a1f' }), tdiamond: item('trail', 3, 'Diamond Trail', 12000, { c: '#c8f2ff' })
 };
 export const itemsOf = (slot) => Object.keys(ITEMS).filter(id => ITEMS[id].slot === slot).sort((a, b) => ITEMS[a].price - ITEMS[b].price);
 export const CASES = {
   hats: { name: 'Hat Case', price: 900, slots: ['hat'], odds: [0.6, 0.27, 0.105, 0.025] },
-  skins: { name: 'Skin Case', price: 1200, slots: ['skin'], odds: [0.6, 0.27, 0.105, 0.025] },
+  skins: { name: 'Skin Case', price: 1200, slots: ['skin', 'knife'], odds: [0.6, 0.27, 0.105, 0.025] },
   style: { name: 'Style Case', price: 1800, slots: ['outfit', 'face', 'back'], odds: [0.6, 0.27, 0.105, 0.025] },
   vip: { name: 'VIP Case', price: 6000, slots: Object.keys(SLOTS), odds: [0, 0.5, 0.36, 0.14] }
 };

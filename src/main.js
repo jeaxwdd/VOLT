@@ -8,18 +8,22 @@ import { settingsManager } from './core/SettingsManager.js';
 import { GpuQueue, AutoQuality, LEVELS, betterCard } from './core/AutoQuality.js';
 import { ParticleSystem } from './core/ParticleSystem.js';
 import { MapManager, MAP_DEFINITIONS } from './environment/MapManager.js';
-import { WEAPON_DEFINITIONS } from './weapons/WeaponDefinitions.js';
+import { WEAPON_DEFINITIONS, weaponDef, slotOf, cleanLoadout } from './weapons/WeaponDefinitions.js';
+import { KNIVES } from './weapons/knives.js';
 import { weaponImages, makeWeaponImages } from './weapons/weaponImages.js';
 import { WeaponController } from './weapons/WeaponController.js';
 import { MODES_CONFIG } from './gamemodes/GameModesConfig.js';
 import { TargetManager } from './gamemodes/TargetManager.js';
 import { ScoreSystem } from './gamemodes/ScoreSystem.js';
 import { CrosshairRenderer } from './ui/CrosshairRenderer.js';
-import { wallet, worn, earn, onWallet, coins } from './core/wallet.js';
+import { ITEMS } from '../shared/casino.mjs';
+import { wallet, saveWallet, worn, earn, onWallet, coins } from './core/wallet.js';
 import { ACHIEVEMENTS, DAILY_BONUS, dailyOf, finishRun, open as openTasks } from './core/tasks.js';
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
+import { gameKey, keyed, onKeys } from './core/keys.js';
+import { setupKeysPage } from './ui/KeysPage.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
-import { MODES as ONLINE_MODES } from '../shared/maps.mjs';
+import { MODES as ONLINE_MODES, KNIFE_REACH } from '../shared/maps.mjs';
 import { version } from '../package.json';
 
 // Expose THREE for debugging/console tooling
@@ -75,11 +79,14 @@ class AimGameApp {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === (inSettings ? 'settings' : id)));
     nav.classList.toggle('hidden', !inSettings);
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
-    if (id === 'weapons' && !this.picturing) {
+    if (id === 'weapons') this.takeWeaponPictures();
+  }
+
+  takeWeaponPictures() {
+    if (!this.picturing) {
       this.picturing = true;
       makeWeaponImages(this.renderer, this.weaponController.meshes, (gun) => {
-        const img = document.querySelector(`[data-weapon="${gun}"] .weapon-pic`);
-        if (img) img.src = weaponImages[gun];
+        document.querySelectorAll(`[data-weapon="${gun}"] .weapon-pic`).forEach(img => { img.src = weaponImages[gun]; });
       }).catch(err => console.error('Weapon pictures:', err));
     }
   }
@@ -126,7 +133,8 @@ class AimGameApp {
     this.isPaused = false;
     this.isInspecting = false;
     this.selectedModeId = 'gridshot';
-    this.selectedWeaponId = 'ak47';
+    this.loadout = cleanLoadout(settingsManager.get('loadout'), KNIVES);
+    this.selectedWeaponId = this.loadout.main;
     this.selectedMapId = 'gridshot_arena';
     this.timeLeft = 60;
     this.isCountingDown = false;
@@ -157,6 +165,8 @@ class AimGameApp {
     this.particleSystem = new ParticleSystem(this.scene);
     this.mapManager = new MapManager(this.scene);
     this.weaponController = new WeaponController(this.camera, this.scene, this.particleSystem);
+    this.weaponController.setKnife(this.loadout.knife);
+    if (this.selectedWeaponId !== 'ak47') this.weaponController.initWeapon(this.selectedWeaponId);
     this.targetManager = new TargetManager(this.scene, this.particleSystem);
     this.scoreSystem = new ScoreSystem();
 
@@ -375,7 +385,7 @@ class AimGameApp {
       const now = performance.now();
       if (now - wheeled < 90) return;
       wheeled = now;
-      const ids = Object.keys(WEAPON_DEFINITIONS), n = ids.length;
+      const ids = this.carried(), n = ids.length;
       this.selectWeapon(ids[(ids.indexOf(this.selectedWeaponId) + Math.sign(e.deltaY) + n) % n]);
     }, { passive: true });
 
@@ -392,18 +402,26 @@ class AimGameApp {
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // Keyboard controls
-    window.addEventListener('keydown', (e) => {
+    // Side buttons of the mouse can be keys too
+    for (const [from, to] of [['mousedown', 'keydown'], ['mouseup', 'keyup']]) window.addEventListener(from, (e) => {
+      if (e.button === 0 || e.button === 2) return;
+      e.preventDefault(); // no "page back"
+      window.dispatchEvent(new KeyboardEvent(to, { code: `Mouse${e.button + 1}` }));
+    });
+    window.addEventListener('keydown', (pressed) => {
       // Never hijack typing inside settings fields
-      if (e.code !== 'Escape' && e.target.closest?.('input, select, textarea')) return;
+      if (pressed.code !== 'Escape' && pressed.target.closest?.('input, select, textarea')) return;
+      const e = { code: gameKey(pressed.code), repeat: pressed.repeat, preventDefault: () => pressed.preventDefault() };
+      if (e.code !== pressed.code && this.isPlaying && !this.isPaused) e.preventDefault(); // Alt would open a menu
       if (this.online?.key(e)) return;
       if (e.repeat && e.code !== 'KeyR') return;
 
-      // 1-9: quick weapon swap mid-drill
-      const digit = e.code.startsWith('Digit') ? parseInt(e.code.slice(5), 10) : 0;
-      const weaponIds = Object.keys(WEAPON_DEFINITIONS);
-      if (digit >= 1 && digit <= weaponIds.length && this.isPlaying && !this.isPaused) {
-        this.selectWeapon(weaponIds[digit - 1]);
-        return;
+      // 1 main gun, 2 pistol, 3 knife, Q the one before, V look at the knife, G choose others
+      if (e.code === 'KeyG' && this.isPlaying && (!this.isPaused || this.choosing)) { this.chooseWeapons(!this.choosing); return; }
+      if (this.isPlaying && !this.isPaused) {
+        const id = { Digit1: this.carried()[0], Digit2: this.carried().at(-2), Digit3: 'knife', KeyQ: this.lastWeapon }[e.code];
+        if (id) { if (id !== this.selectedWeaponId) this.selectWeapon(id); return; }
+        if (e.code === 'KeyV') { this.weaponController.inspect(); return; }
       }
 
       if (e.code === 'KeyR' && this.isPlaying && !this.isPaused) {
@@ -425,6 +443,7 @@ class AimGameApp {
           return;
         }
         if (this.isPlaying) {
+          if (this.choosing) return this.chooseWeapons(false);
           if (this.isPaused) {
             // Ignore the same ESC press that just released the pointer lock
             if (performance.now() - this.pausedAt < 300) return;
@@ -438,6 +457,10 @@ class AimGameApp {
   }
 
   toggleADS(enable) {
+    if (enable && this.weaponController.knife) { // the right button is a stab
+      if (this.isPlaying && !this.isPaused) this.weaponController.swing(true, !!this.online?.course);
+      return;
+    }
     this.weaponController.setADS(enable);
     const def = this.weaponController.currentDef;
 
@@ -460,6 +483,12 @@ class AimGameApp {
     this.camera.updateProjectionMatrix();
   }
 
+  // The little key pictures show the keys of this player
+  showKeys() {
+    document.querySelectorAll('.key-chip').forEach(c => { if (!/\p{L}{2}/u.test(c.dataset.key ??= c.textContent)) c.textContent = keyed(c.dataset.key, t); });
+    if (this.online?.room) this.online.hud.refresh();
+  }
+
   // Everything the scripts wrote themselves is drawn again; index.html texts are handled in i18n.js
   setupLanguage() {
     const buttons = document.querySelectorAll('[data-lang]');
@@ -472,7 +501,7 @@ class AimGameApp {
       this.updateMuteUI();
       this.updateInfiniteAmmoHUD();
       this.renderProfile();
-      document.getElementById('hud-weapon-category').textContent = t(WEAPON_DEFINITIONS[this.selectedWeaponId].category);
+      document.getElementById('hud-weapon-category').textContent = t(weaponDef(this.selectedWeaponId).category);
       document.getElementById('inspect-arena-bar')?.remove(); // rebuilt when it is opened again
       this.setPauseTexts();
       this.updatePresence();
@@ -549,6 +578,11 @@ class AimGameApp {
 
   handleShootRay(raycaster, muzzlePos) {
     if (this.online) return this.online.shoot(raycaster.ray, muzzlePos);
+    if (this.weaponController.knife) { // drills are about guns: a knife scores nothing and misses nothing
+      const hit = raycaster.intersectObjects(this.mapManager.colliders, false)[0];
+      if (hit?.distance < KNIFE_REACH) { soundManager.playKnife('wall'); this.particleSystem.createHitSparks(hit.point, hit.face.normal, 0xffaa44, 8); }
+      return;
+    }
     const targetMeshes = this.targetManager.getTargetMeshes();
     const mapColliders = this.mapManager.colliders;
     const modeDef = MODES_CONFIG[this.selectedModeId];
@@ -725,6 +759,7 @@ class AimGameApp {
     const ammoEl = document.getElementById('hud-ammo-current');
     const maxEl = document.getElementById('hud-ammo-max');
     const infinite = !!this.weaponController?.infiniteAmmo;
+    this.ammoBoxEl?.classList.toggle('is-knife', !!this.weaponController?.knife);
     if (ammoEl) {
       ammoEl.classList.toggle('is-infinite', infinite);
       ammoEl.textContent = infinite ? '\u221E' : current;
@@ -774,6 +809,11 @@ class AimGameApp {
     }
 
     // Action Buttons
+    setupKeysPage(document.getElementById('keys-page'));
+    onKeys(() => this.showKeys());
+    onLanguage(() => this.showKeys());
+    this.showKeys();
+    document.getElementById('choose-close').addEventListener('click', () => this.chooseWeapons(false));
     document.getElementById('btn-resume-game').addEventListener('click', () => {
       soundManager.playUIClick();
       this.resumeGame();
@@ -881,17 +921,21 @@ class AimGameApp {
     const container = document.getElementById('weapons-grid-container');
     container.innerHTML = '';
 
-    const ids = Object.keys(WEAPON_DEFINITIONS);
-    Object.values(WEAPON_DEFINITIONS).forEach((weapon, i) => {
+    const SLOT_NAMES = { main: 'Main gun', side: 'Pistol', knife: 'Knife' };
+    let slot = '';
+    [...Object.values(WEAPON_DEFINITIONS)].sort((a, b) => (slotOf(a.id) === 'side') - (slotOf(b.id) === 'side')).forEach((weapon, i) => {
+      if (slot !== slotOf(weapon.id)) {
+        slot = slotOf(weapon.id);
+        container.append(this.slotTitle(slot === 'main' ? 1 : 2, SLOT_NAMES[slot]));
+      }
       const card = document.createElement('div');
-      const isSelected = weapon.id === this.selectedWeaponId;
+      const isSelected = weapon.id === this.loadout[slot];
       card.className = `card-item ${isSelected ? 'selected' : ''}`;
       card.style.setProperty('--i', i);
 
       card.innerHTML = `
         <div class="card-top-row">
           <span class="card-header-badge">${t(weapon.category)}</span>
-          <span class="key-chip" title="${t('Hotkey')}">${ids.indexOf(weapon.id) + 1}</span>
         </div>
         <h3 class="card-title-text">${weapon.name}</h3>
         <img class="weapon-pic" alt="" ${weaponImages[weapon.id] ? `src="${weaponImages[weapon.id]}"` : ''} />
@@ -907,7 +951,7 @@ class AimGameApp {
       card.dataset.weapon = weapon.id;
       const selectWeapon = () => {
         soundManager.playUIClick();
-        this.selectWeapon(weapon.id);
+        this.equip(weapon.id);
       };
 
       card.addEventListener('click', (e) => {
@@ -931,26 +975,94 @@ class AimGameApp {
 
       container.appendChild(card);
     });
+
+    container.append(this.slotTitle(3, SLOT_NAMES.knife));
+    Object.entries(KNIVES).forEach(([id, knife]) => {
+      const card = document.createElement('div'), on = id === this.loadout.knife;
+      card.className = `card-item ${on ? 'selected' : ''}`;
+      card.dataset.weapon = id;
+      card.innerHTML = `<h3 class="card-title-text">${t(knife.name)}</h3><img class="weapon-pic" alt="" ${weaponImages[id] ? `src="${weaponImages[id]}"` : ''} />
+        <div class="card-bottom-actions"><button type="button" class="btn-card-action btn-weapon-equip">${t(on ? 'Equipped' : 'Equip')}</button></div>`;
+      card.addEventListener('click', () => { soundManager.playUIClick(); this.equip(id); });
+      container.append(card);
+    });
+  }
+
+  slotTitle(key, name) {
+    const h = document.createElement('h2');
+    h.className = 'slot-title';
+    h.innerHTML = `<span class="key-chip" data-key="${key}">${keyed(String(key), t)}</span> ${t(name)}`;
+    return h;
+  }
+
+  // What the keys 1, 2, 3 and the wheel go through; a mode can replace both guns with its own
+  carried() { const g = this.online?.gun; return g ? [g, 'knife'] : [this.loadout.main, this.loadout.side, 'knife']; }
+
+  // Takes a gun or a knife along instead of the one in its place
+  equip(id) {
+    const slot = KNIVES[id] ? 'knife' : slotOf(id), held = this.selectedWeaponId === (slot === 'knife' ? 'knife' : this.loadout[slot]);
+    if (this.loadout[slot] === id) return;
+    this.loadout = { ...this.loadout, [slot]: id };
+    settingsManager.set('loadout', this.loadout);
+    if (slot === 'knife') this.weaponController.setKnife(id);
+    else if (held || !this.isPlaying) this.selectWeapon(id);
+    if (this.lastWeapon && !this.carried().includes(this.lastWeapon)) this.lastWeapon = '';
+    document.querySelectorAll('[data-weapon]').forEach(c => {
+      const on = Object.values(this.loadout).includes(c.dataset.weapon), btn = c.querySelector('.btn-weapon-equip');
+      c.classList.toggle('selected', on);
+      if (btn) btn.textContent = t(on ? 'Equipped' : 'Equip');
+    });
+  }
+
+  // The page with everything to carry, over the running game (G)
+  chooseWeapons(open) {
+    const page = document.getElementById('choose-weapons');
+    this.choosing = open;
+    page.classList.toggle('hidden', !open);
+    if (!open) return this.resumeGame();
+    this.pauseGame(true);
+    document.exitPointerLock?.();
+    this.takeWeaponPictures();
+    this.fillChooser();
+  }
+
+  fillChooser() {
+    const list = document.getElementById('choose-list'), own = wallet();
+    const tile = (id, name) => `<button type="button" class="pick ${Object.values(this.loadout).includes(id) ? 'selected' : ''}" data-weapon="${id}"><img class="weapon-pic" alt="" ${weaponImages[id] ? `src="${weaponImages[id]}"` : ''} /><span>${KNIVES[id] ? t(name) : name}</span></button>`;
+    const guns = (slot) => Object.values(WEAPON_DEFINITIONS).filter(w => slotOf(w.id) === slot).map(w => tile(w.id, w.name)).join('');
+    const skins = (slot, title) => {
+      const mine = own.own.filter(id => ITEMS[id].slot === slot);
+      return `<div class="pick-skins"><b>${t(title)}</b>${mine.length ? ['', ...mine].map(id => `<button type="button" class="btn-chip ${(own.wear[slot] || '') === id ? 'selected' : ''}" data-skin="${slot}:${id}">${id ? `<i style="background:${ITEMS[id].c}"></i>${t(ITEMS[id].name)}` : t('Plain')}</button>`).join('') : `<span>${t('Skins are sold in the casino of the Free Room')}</span>`}</div>`;
+    };
+    list.innerHTML = `<h3><span class="key-chip">1</span> ${t('Main gun')}</h3><div class="picks">${guns('main')}</div>
+      <h3><span class="key-chip">2</span> ${t('Pistol')}</h3><div class="picks">${guns('side')}</div>
+      <h3><span class="key-chip">3</span> ${t('Knife')}</h3><div class="picks">${Object.entries(KNIVES).map(([id, k]) => tile(id, k.name)).join('')}</div>
+      ${skins('skin', 'Weapon skins')}${skins('knife', 'Knife skins')}`;
+    this.showKeys();
+    list.querySelectorAll('.pick').forEach(b => b.addEventListener('click', () => { soundManager.playUIClick(); this.equip(b.dataset.weapon); }));
+    list.querySelectorAll('[data-skin]').forEach(b => b.addEventListener('click', () => {
+      soundManager.playUIClick();
+      const [slot, id] = b.dataset.skin.split(':'), w = wallet();
+      if (id) w.wear[slot] = id; else delete w.wear[slot];
+      saveWallet(w);
+      this.online?.send({ t: 'cas', g: 'shop', a: 'wear', k: slot, id });
+      this.fillChooser();
+    }));
   }
 
   selectWeapon(id, given = false) {
-    const weapon = WEAPON_DEFINITIONS[id];
+    const weapon = weaponDef(id);
     if (!weapon) return;
     if (this.online && !given && (id === this.selectedWeaponId || !this.online.changeWeapon(id))) return;
     const wasAds = this.weaponController.isAds;
     if (wasAds) this.toggleADS(false);
+    if (!given && this.isPlaying && id !== this.selectedWeaponId) this.lastWeapon = this.selectedWeaponId;
     this.selectedWeaponId = id;
     this.weaponController.initWeapon(id);
     this.online?.weaponChanged();
     if (!this.isPlaying) this.updatePresence?.();
-    document.getElementById('hud-weapon-name').textContent = weapon.name;
+    document.getElementById('hud-weapon-name').textContent = id === 'knife' ? t(KNIVES[this.loadout.knife].name) : weapon.name;
     document.getElementById('hud-weapon-category').textContent = t(weapon.category);
-    document.querySelectorAll('#weapons-grid-container .card-item').forEach(c => {
-      const on = c.dataset.weapon === id;
-      c.classList.toggle('selected', on);
-      const btn = c.querySelector('.btn-weapon-equip');
-      if (btn) btn.textContent = t(on ? 'Equipped' : 'Equip');
-    });
   }
 
   populateMaps() {
@@ -1444,11 +1556,13 @@ class AimGameApp {
     this.isPaused = false;
     this.weaponController.stopShooting();
     if (this.weaponController.isAds) this.toggleADS(false);
-    this.weaponController.initWeapon(this.selectedWeaponId); // fresh magazine
+    this.weaponController.refill(); // full magazines
+    this.selectWeapon(this.loadout.main);
+    this.weaponController.lastShootTime = 0;
     this.weaponController.resetRecoil();
     this.particleSystem.clearAll();
     this.particleSystem.warm();
-    this.weaponController.warm();
+    this.weaponController.warm(this.carried());
     // Lock now, while we still have the click's user activation
     this.lockPointer();
     this.uiOverlay.classList.add('hidden');
@@ -1561,7 +1675,7 @@ class AimGameApp {
   updatePresence(state = 'menu', extra = '') {
     if (!window.desktop?.setPresence) return;
     const mode = MODES_CONFIG[this.selectedModeId];
-    const weapon = WEAPON_DEFINITIONS[this.selectedWeaponId]?.name;
+    const weapon = weaponDef(this.selectedWeaponId)?.name;
     const map = t(MAP_DEFINITIONS[this.selectedMapId]?.name);
     const room = this.online?.room;
     if (this.online && !room) return;
@@ -1600,11 +1714,12 @@ class AimGameApp {
     if (this.timeLeft <= 0) this.endGame();
   }
 
-  pauseGame() {
+  pauseGame(quiet = false) {
     this.isPaused = true;
     this.pausedAt = performance.now();
     this.weaponController.stopShooting();
     if (this.weaponController.isAds) this.toggleADS(false);
+    if (quiet) return;
     const pauseSens = document.getElementById('pause-sens');
     if (pauseSens) pauseSens.value = settingsManager.get('inGameSens');
     this.updateSensitivityDisplays();
@@ -1614,6 +1729,8 @@ class AimGameApp {
 
   resumeGame() {
     this.isPaused = false;
+    this.choosing = false;
+    document.getElementById('choose-weapons').classList.add('hidden');
     if (this.online) this.uiOverlay.classList.add('hidden'); // settings opened from the room
     document.activeElement?.blur?.(); // or Space would press the last button
     this.pauseModal.classList.add('hidden');
@@ -1671,7 +1788,7 @@ class AimGameApp {
 
     document.getElementById('summary-reaction').textContent = `${stats.avgReactionTime}ms`;
     document.getElementById('summary-kps').textContent = stats.kps;
-    document.getElementById('summary-weapon').textContent = WEAPON_DEFINITIONS[this.selectedWeaponId].name;
+    document.getElementById('summary-weapon').textContent = weaponDef(this.selectedWeaponId).name;
 
     // Personal best per drill
     const bests = settingsManager.get('bests') || {};
@@ -1715,11 +1832,11 @@ class AimGameApp {
     document.getElementById('inspect-arena-bar')?.classList.add('hidden');
     this.weaponController.stopShooting();
     this.targetManager.clearAllTargets();
-    this.offlineView = { infinite: this.weaponController.infiniteAmmo, weapon: this.selectedWeaponId };
+    this.offlineView = { infinite: this.weaponController.infiniteAmmo };
     this.particleSystem.clearAll();
     this.particleSystem.scene = game.world.scene;
     this.particleSystem.warm();
-    this.weaponController.warm();
+    this.weaponController.warm(this.carried());
     game.world.scene.add(this.camera); // the camera carries the gun and its lights
     document.body.classList.add('is-online');
     this.setPauseTexts();
@@ -1745,7 +1862,8 @@ class AimGameApp {
     this.weaponController.moveSpread = 0;
     this.weaponController.resetRecoil();
     this.online = null;
-    this.selectWeapon(this.offlineView.weapon);
+    this.weaponController.refill();
+    this.selectWeapon(this.loadout.main);
     this.weaponController.setInfiniteAmmo(this.offlineView.infinite);
     this.updateInfiniteAmmoHUD();
     document.body.classList.remove('is-online');
@@ -1760,6 +1878,8 @@ class AimGameApp {
 
   returnToMenu() {
     this.isPlaying = false;
+    this.choosing = false;
+    document.getElementById('choose-weapons').classList.add('hidden');
     this.isPaused = false;
     this.isInspecting = false;
     this.weaponController.stopShooting();

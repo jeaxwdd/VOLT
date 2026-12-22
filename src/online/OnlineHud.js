@@ -4,7 +4,8 @@ import { MOVE } from '../../shared/physics.mjs';
 import { mapPicture } from './mapPictures.js';
 import { MODES, MAPS, SIZES, BOTS, SKILLS, LEVELS, mapsFor } from '../../shared/maps.mjs';
 import { SIDES, DRILLS, COURSES, BOOTHS, boothOf } from '../../shared/freeroom.mjs';
-import { WEAPON_DEFINITIONS } from '../weapons/WeaponDefinitions.js';
+import { keyed } from '../core/keys.js';
+import { weaponDef } from '../weapons/WeaponDefinitions.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { t } from '../core/i18n.js';
 import { coins } from '../core/wallet.js';
@@ -72,7 +73,7 @@ export class OnlineHud {
     const line = el('div', `oh-line${mine ? ' mine' : ''}`);
     const name = (p) => { const s = el('b', '', p.name); s.style.color = p.color; return s; };
     if (by) line.append(name(by));
-    line.append(el('span', '', w === 'fall' ? (by ? t('pushed') : '') : WEAPON_DEFINITIONS[w]?.name || ''));
+    line.append(el('span', '', w === 'fall' ? (by ? t('pushed') : '') : t(weaponDef(w)?.name || '')));
     if (victim) line.append(name(victim));
     if (!by) line.append(el('span', '', t('fell')));
     this.addLine(this.feedEl, line, 6, 5000);
@@ -112,7 +113,7 @@ export class OnlineHud {
     const near = this.game.shoveTarget();
     if (near !== this.near) {
       this.near = near;
-      this.pushEl.textContent = near ? t('E or click: push {0}', this.game.player(near)?.name) : '';
+      this.pushEl.textContent = near ? keyed(t('E or click: push {0}'), t).replace('{0}', () => this.game.player(near)?.name) : '';
       this.pushEl.classList.toggle('hidden', !near);
     }
     const g = this.game, r = g.room;
@@ -203,14 +204,15 @@ export class OnlineHud {
     this.input.setAttribute('aria-label', t('Chat message'));
     this.goalEl.textContent = this.goal();
     this.help.textContent = t(room ? (g.follow ? 'F next player   E join in   Mouse look around'
-      : SIDES.includes(g.zone) ? 'T restart   B back to the hall   F watch others   Enter chat   Tab players'
+      : SIDES.includes(g.zone) ? 'T restart   V look at the knife   X hide it   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone === 'arcade' ? (g.arcade.seat ? 'Mouse or W S slide the men   Click kick   E stand up' : 'Hold left click, let go to throw   E press a button   B back to the hall   F watch others   Tab players')
-        : g.zone !== 'hall' ? 'B back to the hall   F watch others   1-9 or wheel: weapon   Enter chat   Tab players'
+        : g.zone !== 'hall' ? 'B back to the hall   F watch others   1 2 3 or wheel: weapon   G choose weapons   Enter chat   Tab players'
           : 'WASD move   Space jump   Shoot or press E on a board   F watch others   Enter chat   Tab players   Esc menu')
       : g.watching ? (g.spec ? 'WASD walk around   F or click: follow a fighter, then back to the glass' : 'F or click: next player   Mouse: look around')
-        : MODES[r.mode].course ? 'Space jump   T restart   Tab times   Enter chat' : '');
+        : MODES[r.mode].course ? 'Space jump   T restart   V look at the knife   X hide it   Tab times   Enter chat' : '');
     if (g.course && !g.follow) this.help.textContent += `\n${t('Hold Space, then only A or D and turn the mouse the same way: every hop is faster')}\n${t('Pink edges: you can push friends there with E or a click')}`;
+    this.help.textContent = keyed(this.help.textContent, t);
     this.fighters();
     this.showBoard(this.boardOpen);
     if (g.app.isPaused) this.fillMenu();

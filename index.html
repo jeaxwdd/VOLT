@@ -73,6 +73,7 @@
           <span id="hud-weapon-name" class="weapon-title">AK-47</span>
           <span id="hud-weapon-category" class="weapon-cat">Rifle · CS2</span>
         </div>
+        <div class="weapon-hint"><span class="key-chip">G</span> Weapons</div>
         <div class="ammo-count-display">
           <span id="hud-ammo-current" class="ammo-curr">30</span>
           <span class="ammo-slash">/</span>
@@ -119,6 +120,7 @@
         <button type="button" data-tab="settings">Mouse &amp; Recoil</button>
         <button type="button" data-tab="crosshair">Crosshair</button>
         <button type="button" data-tab="graphics">Graphics</button>
+        <button type="button" data-tab="keys">Keys</button>
         <button type="button" data-tab="language">Language</button>
       </nav>
 
@@ -219,7 +221,7 @@
         <div class="section-hero">
           <div>
             <h1 class="hero-title">Weapons</h1>
-            <p class="hero-desc">Press 1–9 in a drill to swap. Recoil behaviour is set under Mouse &amp; Recoil.</p>
+            <p class="hero-desc">You carry one main gun, one pistol and one knife. In the game: 1, 2, 3 or the mouse wheel, G opens this choice.</p>
           </div>
         </div>
         <div class="weapons-grid" id="weapons-grid-container"></div>
@@ -564,6 +566,12 @@
       </section>
 
       <!-- LANGUAGE -->
+      <!-- KEYS -->
+      <section id="tab-keys" class="tab-pane">
+        <div class="section-hero"><div><h1 class="hero-title">Keys</h1></div></div>
+        <div id="keys-page"></div>
+      </section>
+
       <section id="tab-language" class="tab-pane">
         <div class="section-hero">
           <div>
@@ -638,6 +646,14 @@
     </div>
   </div>
 
+  <!-- Weapons to carry, opened with G -->
+  <div id="choose-weapons" class="modal-backdrop hidden">
+    <div class="choose-card">
+      <header><h2 class="pause-title">Choose weapons</h2><button type="button" id="choose-close" class="btn-secondary"><span class="key-chip">G</span> Back to the game</button></header>
+      <div id="choose-list"></div>
+    </div>
+  </div>
+
   <!-- Pause -->
   <div id="pause-modal" class="modal-backdrop hidden">
     <div class="pause-card">
@@ -650,7 +666,7 @@
         <button type="button" class="btn-chip" data-sens-step="1.1" title="+10%">+</button>
         <span id="pause-cm360" class="sens-tag">-- cm/360°</span>
       </div>
-      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-9</span> <span class="key-chip">Wheel</span> Weapon <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
+      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-3</span> <span class="key-chip">Wheel</span> Weapon <span class="key-chip">G</span> Choose weapons <span class="key-chip">Q</span> Last one <span class="key-chip">V</span> Inspect knife <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
       <div id="online-menu"></div>
       <div class="pause-actions">
         <button id="btn-resume-game" class="btn-primary-action">Resume</button>

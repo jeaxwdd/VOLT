@@ -1,6 +1,7 @@
 // Pictures of guns (Weapons tab) and of things to buy (casino), taken once from the real models.
 import * as THREE from 'three';
 import { WEAPON_DEFINITIONS } from './WeaponDefinitions.js';
+import { KNIVES } from './knives.js';
 import { WeaponMeshBuilder } from './WeaponMeshBuilder.js';
 
 export const weaponImages = {}; // weapon id -> data URL
@@ -53,11 +54,18 @@ export async function makeWeaponImages(renderer, meshes, onReady) {
   const studio = photoStudio(renderer, 560, 210);
   for (const [id, def] of Object.entries(WEAPON_DEFINITIONS)) {
     await new Promise(requestAnimationFrame); // one gun per frame: the menu never freezes
-    const gun = (meshes[id] ??= WeaponMeshBuilder.createWeaponMesh(id, def)).clone();
-    gun.visible = true;
-    gun.position.set(0, 0, 0); gun.rotation.set(0, 0, 0);
-    gun.children = gun.children.filter(o => !['glove', 'sleeve', 'muzzleFlash'].includes(o.name));
+    const gun = new THREE.Group();
+    for (const o of (meshes[id] ??= WeaponMeshBuilder.createWeaponMesh(id, def)).children) if (!['glove', 'sleeve', 'muzzleFlash'].includes(o.name)) gun.add(new THREE.Mesh(o.geometry, o.material));
     weaponImages[id] = studio.snap(gun).toDataURL();
+    onReady(id);
+  }
+  for (const id of Object.keys(KNIVES)) {
+    await new Promise(requestAnimationFrame);
+    const knife = WeaponMeshBuilder.createKnife(id);
+    knife.userData.knife.arm.rotation.set(0, 0, 0);
+    knife.userData.knife.arm.children.pop(); // no hand
+    weaponImages[id] = studio.snap(knife).toDataURL();
+    knife.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
     onReady(id);
   }
   studio.close();

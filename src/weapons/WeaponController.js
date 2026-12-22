@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { WEAPON_DEFINITIONS } from './WeaponDefinitions.js';
+import { WEAPON_DEFINITIONS, weaponDef } from './WeaponDefinitions.js';
+import { KNIVES, KnifeHand } from './knives.js';
 import { WeaponMeshBuilder } from './WeaponMeshBuilder.js';
 import { dressGun } from './skins.js';
 import { OUTFITS } from '../online/clothes.js';
@@ -25,6 +26,10 @@ export class WeaponController {
     this.currentDef = WEAPON_DEFINITIONS.ak47;
     this.weaponMesh = null;
     this.meshes = {}; // weapon id -> model
+    this.mags = {};   // bullets left in the guns that are not in the hand
+    this.knifeId = 'karambit';
+    this.knives = {}; // knife -> how it moves
+    this.knife = null; // the one in the hand now
     this.weaponRoot = new THREE.Group();
     this.camera.add(this.weaponRoot);
 
@@ -72,17 +77,27 @@ export class WeaponController {
     this.initWeapon('ak47');
   }
 
+  // Every gun keeps its bullets while it is put away: changing guns is not a free reload
+  refill() { this.mags = {}; this.currentAmmo = this.currentDef.magSize; this.isReloading = false; }
+
   initWeapon(weaponId) {
-    if (!WEAPON_DEFINITIONS[weaponId]) return;
+    if (!weaponDef(weaponId)) return;
+    const changed = this.currentWeaponId !== weaponId;
+    if (this.weaponMesh) this.mags[this.currentWeaponId] = this.currentAmmo;
     this.currentWeaponId = weaponId;
-    this.currentDef = WEAPON_DEFINITIONS[weaponId];
-    this.currentAmmo = this.currentDef.magSize;
+    this.currentDef = weaponDef(weaponId);
+    this.currentAmmo = this.infiniteAmmo ? this.currentDef.magSize : this.mags[weaponId] ?? this.currentDef.magSize;
     this.isReloading = false;
     this.recoil.heat = 0;
 
     // Every gun is built once and kept: switching costs nothing and leaks nothing
+    this.cool();
     if (this.weaponMesh) this.weaponRoot.remove(this.weaponMesh);
-    this.weaponMesh = this.meshes[weaponId] ??= WeaponMeshBuilder.createWeaponMesh(weaponId, this.currentDef);
+    const knife = weaponId === 'knife' && this.knifeId;
+    this.weaponMesh = this.modelOf(weaponId);
+    this.knife = knife ? this.knives[knife] ??= new KnifeHand(this.weaponMesh, (what) => soundManager.playKnife(what)) : null;
+    this.knife?.play('draw');
+    this.knife?.update(0);
     this.dress();
     this.weaponRoot.add(this.weaponMesh);
 
@@ -94,16 +109,41 @@ export class WeaponController {
 
     // Position weapon in FPS view
     this.weaponPos = this.weaponMesh.position.copy(this.currentDef.viewOffset).clone();
+    if (changed) { // it takes a moment until it is up
+      if (!knife) this.weaponPos.y -= 0.16;
+      this.lastShootTime = performance.now() - 60000 / this.currentDef.fireRate + 350;
+    }
 
     this.muzzleLight.position.copy(this.weaponMesh.position).add(this.muzzleFlash.position);
 
     if (this.onAmmoChange) {
       this.onAmmoChange(this.currentAmmo, this.currentDef.magSize);
     }
+    if (!this.currentAmmo) this.reload();
+  }
+
+  setKnife(id) {
+    if (!KNIVES[id] || id === this.knifeId) return;
+    this.knifeId = id;
+    if (this.knife) this.initWeapon('knife');
+  }
+
+  inspect() { if (this.knife && !this.knife.inspecting && !this.meshHidden) this.knife.play('inspect'); }
+
+  // A cut or a stab. On courses only for show
+  swing(heavy = false, show = false) {
+    const now = performance.now();
+    if (now < (this.nextSwing || 0) || (this.disabled && !show) || this.meshHidden) return;
+    this.nextSwing = now + (heavy ? 1000 : 430);
+    this.lastShootTime = now;
+    this.heavy = heavy;
+    this.knife.play(heavy ? 'stab' : (this.backhand = !this.backhand) ? 'slashA' : 'slashB');
+    soundManager.playKnife(heavy ? 'stab' : 'swing');
+    if (!show) this.executeBulletHit();
   }
 
   // Skin and gloves the player wears
-  dress() { const w = wallet().wear; dressGun(this.weaponMesh, w.skin, w.glove, OUTFITS[w.outfit]?.sleeve); }
+  dress(mesh = this.weaponMesh, knife = !!this.knife) { const w = wallet().wear; dressGun(mesh, knife ? w.knife : w.skin, w.glove, OUTFITS[w.outfit]?.sleeve); }
 
   // The graphics card lost its memory: the models need the new reflections
   rebuildMeshes() {
@@ -132,6 +172,7 @@ export class WeaponController {
   }
 
   canShoot() {
+    if (this.knife) return performance.now() >= (this.nextSwing || 0);
     if (this.infiniteAmmo) {
       const minIntervalInf = (60 / this.currentDef.fireRate) * 1000;
       return performance.now() - this.lastShootTime >= minIntervalInf;
@@ -144,6 +185,7 @@ export class WeaponController {
 
   shoot() {
     if (this.disabled) return;
+    if (this.knife) return this.swing();
     if (!this.canShoot()) {
       if (this.currentAmmo <= 0 && !this.isReloading) {
         soundManager.playDryFire();
@@ -219,11 +261,25 @@ export class WeaponController {
     this.flashTimer = 0.04;
   }
 
-  // Draws the flash once, too small to see: its shader is ready before the first shot
-  warm() {
+  modelOf(id) {
+    const knife = id === 'knife' && this.knifeId, key = knife ? `knife:${knife}` : id;
+    return this.meshes[key] ??= knife ? WeaponMeshBuilder.createKnife(knife) : WeaponMeshBuilder.createWeaponMesh(id, WEAPON_DEFINITIONS[id]);
+  }
+
+  // Draws the flash and the other weapons you carry once, too small to see: everything is on the
+  // graphics card before the first shot and the first change of weapon
+  warm(ids = []) {
+    this.cool();
+    this.warming = ids.filter(id => id !== this.currentWeaponId).map(id => this.modelOf(id));
+    for (const m of this.warming) { this.dress(m, m.name === 'weapon_knife'); m.visible = true; m.scale.setScalar(1e-4); m.position.set(0, 0, -0.5); this.weaponRoot.add(m); }
     this.muzzleFlash.visible = true;
     this.muzzleFlash.scale.setScalar(1e-4);
     this.flashTimer = 0.35; // a frame counts 0.1 s at most: drawn at least twice, however long loading took
+  }
+
+  cool() {
+    for (const m of this.warming || []) { m.scale.setScalar(1); if (m !== this.weaponMesh) this.weaponRoot.remove(m); }
+    this.warming = null;
   }
 
   executeBulletHit() {
@@ -253,7 +309,7 @@ export class WeaponController {
   }
 
   reload() {
-    if (this.infiniteAmmo) return;
+    if (this.infiniteAmmo || this.knife) return;
     if (this.isReloading || this.currentAmmo === this.currentDef.magSize) return;
     this.isReloading = true;
     this.reloadProgress = 0;
@@ -293,6 +349,7 @@ export class WeaponController {
       if (this.flashTimer <= 0 && this.muzzleFlash) {
         this.muzzleFlash.visible = false;
         this.muzzleLight.intensity = 0;
+        this.cool();
       }
     }
 
@@ -357,6 +414,7 @@ export class WeaponController {
       }
     }
 
+    this.knife?.update(delta);
     this.recoil.update(delta, (performance.now() - this.lastShootTime) / 1000, this.currentDef);
   }
 

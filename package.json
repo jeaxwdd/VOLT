@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "vite build && vite build --mode bridge",
     "preview": "vite preview",
-    "test": "node tests/sensitivity.test.mjs && node tests/quality.test.mjs && node tests/effects.test.mjs && node tests/tasks.test.mjs && node tests/recoil.test.mjs && node tests/bhop.test.mjs && node tests/maps.test.mjs && node tests/p2p.test.mjs && node tests/server.test.mjs && node tests/casino.test.mjs && node tests/arcade.test.mjs",
+    "test": "node tests/sensitivity.test.mjs && node tests/quality.test.mjs && node tests/effects.test.mjs && node tests/tasks.test.mjs && node tests/loadout.test.mjs && node tests/sound.test.mjs && node tests/recoil.test.mjs && node tests/bhop.test.mjs && node tests/maps.test.mjs && node tests/p2p.test.mjs && node tests/server.test.mjs && node tests/casino.test.mjs && node tests/arcade.test.mjs",
     "server": "node server/server.mjs",
     "app": "npm run build && electron .",
     "dist:exe": "npm run build && electron-builder --win --publish never"

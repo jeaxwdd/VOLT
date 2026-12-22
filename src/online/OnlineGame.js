@@ -2,7 +2,7 @@
 // Nothing you do waits for the network: movement, aim, shots and hitmarkers are
 // instant and the server only confirms health and score.
 import * as THREE from 'three';
-import { MODES, MAPS, courseMap, PUSH, canPush, pushSpot } from '../../shared/maps.mjs';
+import { MODES, MAPS, courseMap, PUSH, canPush, pushSpot, KNIFE_REACH } from '../../shared/maps.mjs';
 import { LOBBY, SIDES, zoneOf, inStart, spotIn } from '../../shared/freeroom.mjs';
 import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../../shared/physics.mjs';
 import { settingsManager } from '../core/SettingsManager.js';
@@ -13,11 +13,12 @@ import { Arcade } from './arcade.js';
 import { Gates } from './gates.js';
 import { ITEMS, CZ } from '../../shared/casino.mjs';
 import { wallet, saveWallet, worn } from '../core/wallet.js';
+import { gameKey, keyed } from '../core/keys.js';
 import { OnlineHud } from './OnlineHud.js';
 import { PeerSocket, isCode } from './p2p.js';
 import { t as tr } from '../core/i18n.js'; // `t` is a distance or a time in here
 
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 export const DEFAULT_PORT = 27900;
 const SEND_MS = 1000 / 60;
 const CUT_MS = 800, GONE_MS = 10000; // no word from the room: stand still, then give up
@@ -91,7 +92,6 @@ class OnlineGame {
     this.follow = 0;                // id of the player the camera sticks to while watching
     this.hp = 100;
     this.gun = '';
-    this.ammo = {};
     this.freezeUntil = 0;
     this.endsAt = 0;
     this.runStart = 0;
@@ -105,8 +105,9 @@ class OnlineGame {
     this.zone = 'hall';             // where in the Free Room, see shared/freeroom.mjs
 
     this.onKeyUp = (e) => {
-      this.keys.delete(e.code);
-      if (e.code === 'Tab') this.hud.showBoard(false);
+      const code = gameKey(e.code);
+      this.keys.delete(code);
+      if (code === 'Tab') this.hud.showBoard(false);
     };
     this.onBlur = () => { this.keys.clear(); this.hud.showBoard(false); };
     window.addEventListener('keyup', this.onKeyUp);
@@ -190,7 +191,7 @@ class OnlineGame {
         this.hud.feed(tr('{0} finished {1} in {2} s', p?.name, tr(MAPS[m.map.split('/')[0]].name), (m.ms / 1000).toFixed(2)));
         if (m.id === this.id) {
           this.runStart = 0;
-          this.hud.big(tr('{0} s', (m.ms / 1000).toFixed(2)), tr('Finished! Press T to try for a better time'), 5000);
+          this.hud.big(tr('{0} s', (m.ms / 1000).toFixed(2)), keyed(tr('Finished! Press T to try for a better time'), tr), 5000);
           soundManager.playGameOver();
         }
         return;
@@ -202,7 +203,8 @@ class OnlineGame {
           Object.assign(b, { vx: m.x * PUSH.speed, vz: m.z * PUSH.speed, vy: PUSH.up, ground: false, coyote: 0, boosted: true }); // steer against it
           this.hud.big('', tr('{0} pushed you', who?.name), 1200);
         }
-        if (m.id === this.id || m.by === this.id || (r && r.rig.last.distanceTo(this.app.camera.position) < 15)) soundManager.playPush();
+        if (m.id === this.id || m.by === this.id) soundManager.playPush();
+        else if (r) this.hear(r.rig.last, 5, () => soundManager.playPush());
         return;
       }
       case 'back': // the connection was gone for a moment: continue where the others last saw us
@@ -259,6 +261,7 @@ class OnlineGame {
       if (!r) this.remotes.set(p.id, r = { rig: new Rig(this.world.scene, p.name, p.color), buf: [], offset: Infinity, jitter: 0 });
       r.rig.setLook(p.name, this.color(p), this.mode.versus ? { ...p.wear, outfit: '', back: '' } : p.wear); // teams must stay easy to tell apart
       r.wear = p.wear;
+      r.knife = p.kn;
       r.show = p.alive || p.spec; // spectators stand behind the glass
       const pvp = m.phase === 'live' && this.mode.pvp;
       r.rig.label.visible = !pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team); // enemy names would give away positions
@@ -303,12 +306,13 @@ class OnlineGame {
     this.lastCount = null;
     this.runStart = this.room.phase === 'live' && this.mode.course ? this.freezeUntil : 0;
     this.teleport(...m.p);
-    this.ammo = {};
+    app.weaponController.refill();
     app.weaponController.resetRecoil();
     app.weaponController.stopShooting();
     if (app.weaponController.isAds) app.toggleADS(false);
     app.weaponController.setInfiniteAmmo(!this.pvp);
     app.updateInfiniteAmmoHUD();
+    this.onCourse = !!this.course && !this.spec;
     this.giveWeapon(true);
     this.updateMarker();
     this.hud.refresh();
@@ -348,27 +352,21 @@ class OnlineGame {
 
   // Server says which gun a mode forces; otherwise you keep your own
   giveWeapon(refill) {
-    const app = this.app, id = this.gun || this.ownWeapon;
+    const app = this.app;
+    if (!app.carried().includes(this.ownWeapon)) this.ownWeapon = app.loadout.main; // swapped for another one meanwhile
+    const id = this.onCourse ? 'knife' : this.gun || this.ownWeapon;
     if (app.selectedWeaponId !== id || refill) app.selectWeapon(id, true);
   }
 
-  // Called by the app when the player picks a gun (1-9 or the menu)
+  // Called by the app when the player picks a gun (1-3, Q, the wheel or the page with all of them)
   changeWeapon(id) {
-    if (this.gun) { this.hud.feed(tr('This mode decides your gun')); return false; }
-    const wc = this.app.weaponController;
-    this.ammo[wc.currentWeaponId] = wc.isReloading ? 0 : wc.currentAmmo; // swapping is not a free reload
-    this.ownWeapon = id;
+    if (this.onCourse || this.app.weaponController.meshHidden) return false;
+    if (this.gun) { if (id !== 'knife' && id !== this.gun) { this.hud.feed(tr('This mode decides your gun')); return false; } } else this.ownWeapon = id;
     return true;
   }
 
   weaponChanged() {
-    const wc = this.app.weaponController, left = this.ammo[wc.currentWeaponId];
-    if (left !== undefined && !wc.infiniteAmmo) {
-      wc.currentAmmo = left;
-      wc.onAmmoChange?.(left, wc.currentDef.magSize);
-      if (!left) wc.reload();
-    }
-    wc.lastShootTime = performance.now() - 60000 / wc.currentDef.fireRate + 350; // time to draw it
+    this.send({ t: 'hold', k: !!this.app.weaponController.knife });
   }
 
   // ---------- shooting ----------
@@ -376,9 +374,10 @@ class OnlineGame {
     this.freshTrigger = true;
     if (this.watching) this.nextFollow();
     if (this.app.isPaused) return;
-    if (this.course) return this.shove();
+    if (this.course) { this.shove(); return this.app.weaponController.swing(false, true); }
     if (!this.free) return;
-    if (this.zone === 'casino') this.press(); // no guns in here, a click presses the button
+    if (this.app.weaponController.knife && this.aimed?.item) this.press(); // a knife does not reach the boards
+    else if (this.zone === 'casino') this.press(); // no guns in here, a click presses the button
     else if (this.zone === 'arcade') { if (this.aimed?.item && !this.arcade.seat) this.press(); else this.arcade.down(); }
   }
   release() { this.arcade.letGo(); }
@@ -474,7 +473,39 @@ class OnlineGame {
     return true;
   }
 
+  // The knife does not need an exact aim: whoever is close and in front of it
+  inReach(o, d) {
+    let best = KNIFE_REACH, hit = null;
+    for (const [id, r] of this.remotes) {
+      if (!r.rig.root.visible) continue;
+      const p = r.rig.last, box = hitbox(p.x, p.y, p.z), x = p.x - o.x, z = p.z - o.z, far = Math.hypot(x, z);
+      const t = Math.min(rayBox(o, d, box), far > 0.01 && (x * d.x + z * d.z) / far / (Math.hypot(d.x, d.z) || 1) > 0.8 && Math.abs(p.y - o.y + PLAYER.eye) < 1.4 ? Math.max(0, far - 0.35) : Infinity);
+      if (t < best && !(rayWorld(o, { x: x / (far || 1), y: 0, z: z / (far || 1) }, this.world.walls, far).t < far)) { best = t; hit = { id, r }; }
+    }
+    return hit && { ...hit, t: best };
+  }
+
+  stab(o, d) {
+    const w = this.app.weaponController.heavy ? 'stab' : 'knife', wall = rayWorld(o, d, this.world.walls), hit = this.inReach(o, d), ps = this.app.particleSystem;
+    const reach = hit ? hit.t : Math.min(wall.t, KNIFE_REACH), end = _b.copy(d).multiplyScalar(reach).add(o).clone();
+    this.send({ t: 'shoot', e: [r3(end.x), r3(end.y), r3(end.z)], w }, true);
+    const p = hit && this.player(hit.id);
+    if (hit) {
+      ps.createHitSparks(end, _n.copy(d).negate(), hit.r.rig.color, 12);
+      soundManager.playKnife('flesh');
+      if (this.room.phase === 'live' && (this.mode.pvp || p?.bot) && p?.alive && !p.spec && !(p.team && p.team === this.me.team)) {
+        this.send({ t: 'hit', id: hit.id, w, c: r3(performance.now()) });
+        this.app.showHitMarker();
+      }
+    } else if (wall.box && wall.t < KNIFE_REACH) {
+      _n.set(0, 0, 0)[wall.axis] = wall.sign;
+      ps.createHitSparks(end, _n, 0xffaa44, 8);
+      soundManager.playKnife('wall');
+    }
+  }
+
   shoot(ray, muzzle) {
+    if (this.app.weaponController.knife) return this.stab(ray.origin, ray.direction);
     const o = ray.origin, d = ray.direction, ps = this.app.particleSystem;
     const fresh = this.freshTrigger;
     this.freshTrigger = false;
@@ -528,17 +559,34 @@ class OnlineGame {
     const r = this.remotes.get(m.id);
     if (!r?.rig.root.visible) return;
     const rig = r.rig, yaw = rig.root.rotation.y, ps = this.app.particleSystem;
+    if (m.w === 'knife' || m.w === 'stab') {
+      rig.kick = -0.32;
+      return this.hear(rig.last, 4, () => soundManager.playKnife(m.w === 'stab' ? 'stab' : 'swing'));
+    }
     const from = new THREE.Vector3(rig.last.x - Math.sin(yaw) * 0.7, rig.last.y + 1.3, rig.last.z - Math.cos(yaw) * 0.7);
     const to = new THREE.Vector3(...m.e);
     rig.kick = 0.07;
     ps.createTracer(from, to, ITEMS[r.wear?.trail]?.c);
     // Not right in front of your eyes: sparks there would cover the screen
     if (to.distanceTo(this.app.camera.position) > 2) ps.createHitSparks(to, _n.copy(from).sub(to).normalize(), 0xffaa44, 6);
-    // Quieter with distance, panned to the side it comes from
-    _a.copy(from).sub(this.app.camera.position);
-    const dist = _a.length(), cy = this.app.cameraYaw;
-    const side = dist > 0.5 ? (_a.x * Math.cos(cy) - _a.z * Math.sin(cy)) / dist : 0;
-    soundManager.playGunshot(m.w, 0.9 / (1 + dist / 9), side * 0.8);
+    this.hear(from, 12, () => soundManager.playGunshot(m.w));
+  }
+
+  // Something other people do: how it sounds depends on where it is and on walls in between
+  hear(p, near, play) {
+    const c = this.app.camera.position, d = _a.set(p.x - c.x, p.y + (near < 12 ? 1 : 0) - c.y, p.z - c.z), far = d.length();
+    if (far > 0.01) d.divideScalar(far);
+    soundManager.playAt(p, near, far > 1 && rayWorld(c, d, this.world.walls, far).t < far - 0.5, play);
+  }
+
+  // Steps and landings of the others. Walking quietly (Shift) makes no sound
+  footsteps(rig) {
+    const n = Math.floor(rig.stride / Math.PI), landed = rig.wasAir && !rig.air;
+    if (landed || (!rig.air && n !== rig.steps && rig.swing > 0.72)) {
+      const c = this.app.camera.position;
+      if (Math.hypot(rig.last.x - c.x, rig.last.z - c.z) < 24) this.hear(rig.last, 4, () => soundManager.playStep(landed));
+    }
+    rig.steps = n; rig.wasAir = rig.air;
   }
 
   // ---------- input ----------
@@ -566,6 +614,12 @@ class OnlineGame {
     if (e.code === 'KeyF' && this.watching) { this.nextFollow(); return true; }
     if (e.code === 'KeyE' && this.course) { this.shove(); return true; }
     if (e.code === 'KeyT') { this.send({ t: 'restart' }); return true; }
+    if (e.code === 'KeyX' && this.course && !this.spec) {
+      const hidden = !settingsManager.get('hideKnife');
+      settingsManager.set('hideKnife', hidden);
+      this.hud.feed(tr(hidden ? 'Knife put away' : 'Knife in your hand'));
+      return true;
+    }
     if (e.code === 'KeyC') return true; // no infinite-ammo switch online
     const vote = { Digit1: 'again', Digit2: 'next', Digit3: 'lobby' }[e.code];
     if (vote && this.room.phase === 'end') { this.send({ t: 'end', id: vote }); soundManager.playUIClick(); return true; }
@@ -591,11 +645,15 @@ class OnlineGame {
     // Fights reward stopping before you shoot. The AWP is only accurate through the scope.
     const speed = Math.hypot(this.body.vx, this.body.vz), awp = wc.currentWeaponId === 'awp';
     wc.moveSpread = !this.pvp ? 0 : (this.body.ground ? Math.max(0, speed - 2) / 4.6 * (awp ? 4 : 1.8) : 4) + (awp && !wc.isAds ? 3.5 : 0);
-    const hide = !this.alive || parkour;
+    // On a course the knife is in your hand, unless you put it away (X)
+    const running = !!this.course && !this.follow && !this.spec;
+    if (running !== this.onCourse) { this.onCourse = running; this.giveWeapon(); }
+    const hide = !this.alive || (running ? !!settingsManager.get('hideKnife') : parkour);
     if (wc.meshHidden !== hide) {
       wc.setMeshHidden(hide);
-      app.ammoBoxEl.classList.toggle('hidden', hide);
+      if (!hide) this.giveWeapon();
     }
+    if (this.noAmmo !== (hide || running)) app.ammoBoxEl.classList.toggle('hidden', this.noAmmo = hide || running);
 
     const f = act ? (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown')) : 0;
     const s = act ? (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')) : 0;
@@ -627,6 +685,7 @@ class OnlineGame {
       this.sendPose(now);
     }
 
+    soundManager.listen(cam.x, cam.y, cam.z, app.cameraYaw);
     this.updateRemotes(delta, now);
     this.world.update(now, app.camera);
     this.followCam();
@@ -737,8 +796,9 @@ class OnlineGame {
         const yaw = Math.atan2(Math.sin(b.p[3] - a.p[3]), Math.cos(b.p[3] - a.p[3]));
         p = [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f, a.p[2] + (b.p[2] - a.p[2]) * f, a.p[3] + yaw * f, a.p[4] + (b.p[4] - a.p[4]) * f];
       }
-      r.rig.disarm(this.free && p[2] > CZ.z0);
+      r.rig.hold(this.free && p[2] > CZ.z0 ? 'hands' : r.knife ? 'blade' : 'arms');
       r.rig.pose(p[0], p[1], p[2], p[3], p[4], delta);
+      this.footsteps(r.rig);
     }
   }
 }

@@ -210,7 +210,7 @@ export class Arcade {
   left(g, i) { const s = this.s[g][i]; return s?.left ? Math.max(0, s.left - (performance.now() - (this.at[g + i] || 0))) : 0; }
   show(on) { if (this.shown === on) return; this.shown = on; this.root.visible = on; }
   hide() { this.show(false); this.charge = null; this.bar.classList.add('hidden'); }
-  hear(what, x, z, v = 1) { const c = this.game.app.camera.position; if (this.shown) soundManager.playCasino(what, v / (1 + Math.hypot(c.x - x, c.z - z) / 6)); }
+  hear(what, x, z, v = 1) { if (this.shown) soundManager.playAt({ x, y: 1.5, z }, 6, false, () => soundManager.playCasino(what, v)); }
 
   // ---------- news from the room ----------
   receive(m) {

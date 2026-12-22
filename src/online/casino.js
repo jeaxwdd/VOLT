@@ -19,6 +19,7 @@ const GOLD = '#f0c24a', GREEN = '#3ecf7a', REDC = '#e0483f', MUTE = '#a99aa0', G
 const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
 const short = (n) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${+(n / 1e3).toFixed(1)}K` : String(n));
 const sum = (o) => Object.values(o || {}).reduce((s, n) => s + n, 0);
+const bareKnife = () => { const k = WeaponMeshBuilder.createKnife('karambit'), { arm } = k.userData.knife; arm.rotation.set(0, 0, 0); arm.children.pop(); return k; }; // no hand
 const basic = (o) => new THREE.MeshBasicMaterial(o);
 
 // ---------- cards ----------
@@ -130,6 +131,7 @@ export class Casino {
     this.page = 0;
     this.queue = [];    // pictures to take
     this.sel = '';
+    this.gift = { to: 0, n: 0 }; // coins for a friend, not sent yet
     this.balls = [];
     this.stale = new Set(); // screens to draw once somebody comes
     this.art = {};      // item -> picture
@@ -158,6 +160,19 @@ export class Casino {
       [0, 0.013, 28.5, 16, 8, 0xffc98a, 0.4], [LOOK.x, 0.32, LOOK.z, 3.4, 3.4, 0xfff0cc, 0.5], ...[34, 46.5, 60].map(z => [X - 2.4, 0.013, z, 6, 13, 0xffb060, 0.32]), [GATE.x, 0.013, 26.5, 4, 5, 0xffc23d, 0.5]
     ]);
     root.add(this.lights);
+    // The runners are pictures in front of the screen: painting the whole screen for every step was slow
+    const runners = canvasTexture(1152, 128, (g) => HORSES.forEach((h, i) => {
+      g.save(); g.translate(i * 192 + 112, 66); g.scale(-1, 1); label(g, '🏇', 0, 0, 104); g.restore();
+      g.fillStyle = ['#e0483f', '#3b7bff', '#f0c24a', '#e07a3a', '#c77dff', '#5ad58a'][i]; g.beginPath(); g.arc(i * 192 + 28, 90, 22, 0, 7); g.fill(); label(g, String(i + 1), i * 192 + 28, 92, 31, '#111', 'center', 700);
+    }));
+    const pic = basic({ map: runners, transparent: true, depthWrite: false });
+    this.runners = HORSES.map((h, i) => {
+      const g = new THREE.PlaneGeometry(1.05, 0.7), uv = g.attributes.uv;
+      for (let k = 0; k < 4; k++) uv.setX(k, (i + uv.getX(k)) / HORSES.length);
+      const m = new THREE.Mesh(g, pic); m.position.z = 0.02; m.renderOrder = 1;
+      this.b.horses.mesh.add(m);
+      return m;
+    });
     // felt; the writing faces the players
     for (const [k, [x, z]] of Object.entries(TABLES)) {
       const geo = new THREE.CircleGeometry(1, 48).scale(2.86, 1.18, 1).rotateX(-Math.PI / 2).rotateY(Math.PI);
@@ -202,6 +217,9 @@ export class Casino {
     this.gunSpin = add(new THREE.Group(), LOOK.x - 1.9, 1.6, LOOK.z + 0.5);
     this.gun.position.set(0, 0, 0.12); this.gun.scale.setScalar(1.7);
     this.gunSpin.add(this.gun);
+    this.knife = bareKnife(); // instead of the gun while you look at knife skins
+    this.knife.scale.setScalar(3.4); this.knife.visible = false;
+    this.gunSpin.add(this.knife);
     this.dressModel();
     // almost everything stands still, so its place is worked out once
     root.updateMatrixWorld(true);
@@ -220,7 +238,7 @@ export class Casino {
   show(on) { this.shown = this.root.visible = on; }
 
   // Quieter the further away the table is
-  hear(what, [x, z], v = 1) { const c = this.game.app.camera.position; soundManager.playCasino(what, v / (1 + Math.hypot(c.x - x, c.z - z) / 4)); }
+  hear(what, [x, z], v = 1) { soundManager.playAt({ x, y: 1.5, z }, 4, false, () => soundManager.playCasino(what, v)); }
 
   // ---------- news from the room ----------
   receive(m) {
@@ -246,7 +264,9 @@ export class Casino {
     if (a.page) { this.page = a.page; this.sel = ''; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
     if (a.tab) { this.tab = a.tab; this.page = 0; this.sel = ''; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
     if (a.sel) { this.sel = this.sel === a.sel ? '' : a.sel; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
+    if (a.gift) { Object.assign(this.gift, a.gift); soundManager.playCasino('chip', 0.7); return this.draw(['rich']); }
     const { money, ...m } = a;
+    if (m.g === 'send') this.gift = { to: 0, n: 0 };
     if (money) { m.n = this.chip; soundManager.playCasino('chip'); } else soundManager.playUIClick();
     this.game.send({ t: 'cas', ...m });
   }
@@ -380,14 +400,12 @@ export class Casino {
 
   draw_horses() {
     const s = this.s.horses; if (!s) return null;
-    const W = 15.4, k = s.phase === 'play' ? Math.min(1, (performance.now() - this.horsesAt) / (ROUNDS.horses.play - 500)) : s.phase === 'show' ? 1 : 0, [text, color] = this.status('horses', s.phase === 'show' ? t('{0} wins the race', t(HORSES[s.out.order[0]].name)) : '');
+    const W = 15.4, [text, color] = this.status('horses', s.phase === 'show' ? t('{0} wins the race', t(HORSES[s.out.order[0]].name)) : '');
     return [...this.head(t('HORSE RACE'), text, W, color),
       { art: (g) => HORSES.forEach((h, i) => {
         const y = 0.72 + i * 0.7, first = s.phase === 'show' && s.out.order[0] === i; g.fillStyle = i % 2 ? '#3f6b35' : '#4a7a3e'; g.fillRect(4.3, y, 10.8, 0.7); if (first) { g.fillStyle = 'rgba(240,194,74,.35)'; g.fillRect(4.3, y, 10.8, 0.7); }
         g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 0.025; g.beginPath(); g.moveTo(4.3, y + 0.7); g.lineTo(15.1, y + 0.7); g.stroke();
         for (let c = 0; c < 4; c++) { g.fillStyle = (c + i) % 2 ? '#fff' : '#111'; g.fillRect(14.45 + (c % 2) * 0.12, y + c * 0.175, 0.12, 0.175); }
-        const p = k ? horseAt(s.out, i, k) : 0, x = 4.75 + p * 9.6, hop = k && k < 1 ? Math.sin(performance.now() / 55 + i * 2) * 0.05 : 0; g.save(); g.translate(x, y + 0.36 + hop); g.rotate(hop * 1.2); g.scale(-1, 1); label(g, '🏇', 0, 0, 0.62); g.restore();
-        g.fillStyle = ['#e0483f', '#3b7bff', '#f0c24a', '#e07a3a', '#c77dff', '#5ad58a'][i]; g.beginPath(); g.arc(x - 0.5, y + 0.5, 0.13, 0, 7); g.fill(); label(g, String(i + 1), x - 0.5, y + 0.51, 0.18, '#111', 'center', 700);
       }) },
       ...HORSES.map((h, i) => this.spot('horses', 'h' + i, { x: 0.25, y: 0.75 + i * 0.7, w: 3.9, h: 0.64, title: `${i + 1}  ${t(h.name)}`, center: false, note: '×' + h.pay, on: s.phase === 'show' && s.out.order[0] === i })), ...this.foot('horses', 5.1, W, sum(s.bets[this.me]))];
   }
@@ -438,7 +456,7 @@ export class Casino {
   draw_shop() {
     const w = wallet(), all = itemsOf(this.tab), pages = Math.ceil(all.length / 16), page = this.page % pages, list = all.slice(page * 16, page * 16 + 16), sel = ITEMS[this.sel], per = 8, cw = 1.62, ch = list.length > 8 ? 1.62 : 2.4, own = sel && w.own.includes(this.sel), on = sel && w.wear[sel.slot] === this.sel;
     const place = (i) => [0.25 + (i % per) * cw, 0.88 + Math.floor(i / per) * (ch + 0.08)];
-    return [{ text: t('SHOP'), x: 0.25, y: 0.42, w: 1.6, size: 0.46, color: GOLD, weight: 700 }, ...Object.entries(SLOTS).map(([k, name], i) => ({ x: 1.95 + i * 1.29, y: 0.16, w: 1.24, h: 0.54, title: t(name), center: true, on: this.tab === k, action: { tab: k } })), { text: `${coins(w.coins)} ${t('coins')}`, x: 11.05, y: 0.44, w: 2.12, size: 0.36, align: 'right', color: '#ffdc8a' },
+    return [{ text: t('SHOP'), x: 0.25, y: 0.42, w: 1.6, size: 0.46, color: GOLD, weight: 700 }, ...Object.entries(SLOTS).map(([k, name], i) => ({ x: 1.95 + i * 1.13, y: 0.16, w: 1.08, h: 0.54, title: t(name), center: true, on: this.tab === k, action: { tab: k } })), { text: `${coins(w.coins)} ${t('coins')}`, x: 11.05, y: 0.44, w: 2.12, size: 0.36, align: 'right', color: '#ffdc8a' },
       ...list.map((id, i) => { const [x, y] = place(i); return { x, y, w: cw - 0.08, h: ch, title: '', on: this.sel === id, accent: RARITY[ITEMS[id].r].color, action: { sel: id } }; }),
       { key: [w.own.length, w.wear, list.map(id => !!this.art[id])], art: (g) => list.forEach((id, i) => {
         const it = ITEMS[id], [X, Y] = place(i), W = cw - 0.08, has = w.own.includes(id), wear = w.wear[it.slot] === id;
@@ -475,7 +493,15 @@ export class Casino {
   }
   draw_rich() {
     const list = (this.game.room?.players || []).filter(p => !p.bot).sort((a, b) => b.coins - a.coins).slice(0, 8);
-    return [{ text: t('RICHEST PLAYERS'), x: 0.35, y: 0.5, w: 8, size: 0.5, color: GOLD, weight: 700 }, ...list.flatMap((p, i) => [{ text: `${i + 1}  ${p.name}`, x: 0.4, y: 1.15 + i * 0.47, w: 5, size: 0.34, color: p.color }, { text: coins(p.coins || 0), x: 5.4, y: 1.15 + i * 0.47, w: 3.2, size: 0.34, align: 'right' }])];
+    const mine = this.game.purse ?? wallet().coins, gift = this.gift, to = list.find(p => p.id === gift.to && p.id !== this.me), n = Math.min(gift.n, mine), ok = to && n > 0;
+    return [{ text: t('RICHEST PLAYERS'), x: 0.35, y: 0.4, w: 8, size: 0.44, color: GOLD, weight: 700 },
+      ...list.flatMap((p, i) => [
+        ...(p.id === this.me ? [] : [{ x: 0.25, y: 0.72 + i * 0.36, w: 8.5, h: 0.34, title: '', on: to === p, action: { gift: { to: to === p ? 0 : p.id } } }]),
+        { text: `${i + 1}  ${p.name}`, x: 0.4, y: 0.9 + i * 0.36, w: 5, size: 0.27, color: p.color }, { text: coins(p.coins || 0), x: 5.4, y: 0.9 + i * 0.36, w: 3.2, size: 0.27, align: 'right' }]),
+      { text: to ? t('Coins for {0}: {1}', to.name, coins(n)) : t('Want to give a friend coins? Press the name.'), x: 0.35, y: 3.83, w: 8.3, size: 0.27, color: to ? '#ffffff' : MUTE },
+      ...(to ? [...[100, 500, 1000, 5000].map((v, i) => ({ x: 0.25 + i * 1.13, y: 4.1, w: 1.06, h: 0.65, title: `+${short(v)}`, center: true, off: n + v > mine, action: n + v > mine ? null : { gift: { n: n + v } } })),
+        { x: 4.8, y: 4.1, w: 1.3, h: 0.65, title: t('CLEAR'), center: true, off: !n, action: n ? { gift: { n: 0 } } : null },
+        { x: 6.2, y: 4.1, w: 2.55, h: 0.65, title: t('SEND'), center: true, off: !ok, fill: ok ? GO : '', action: ok ? { g: 'send', id: to.id, n } : null }] : [])];
   }
 
   // ---------- what stands on the tables ----------
@@ -494,6 +520,8 @@ export class Casino {
     const w = { ...wallet().wear }; if (this.sel) w[ITEMS[this.sel].slot] = this.sel;
     this.model.setLook('', '#e4e2dc', w);
     dressGun(this.gun, w.skin, '');
+    dressGun(this.knife, w.knife, '');
+    this.knife.visible = this.tab === 'knife'; this.gun.visible = !this.knife.visible;
   }
   // Pictures of the things on the screens, one at a time and only of what somebody looks at
   takePicture(now) {
@@ -503,10 +531,11 @@ export class Casino {
     const id = this.queue.shift(), it = ITEMS[id], wear = { [it.slot]: id };
     const s = this.studio ??= (() => {
       const only = (yes) => { const m = WeaponMeshBuilder.createWeaponMesh('ak47', WEAPON_DEFINITIONS.ak47); m.children = m.children.filter(o => yes(o.name)); return m; };
-      const doll = new Rig(new THREE.Scene(), '', '#aeb4bd'); doll.root.visible = true; doll.disarm(true); doll.label.removeFromParent();
-      return { ...photoStudio(this.game.app.renderer, 256, 160), gun: only(n => !['glove', 'sleeve', 'muzzleFlash'].includes(n)), hands: only(n => n === 'glove'), doll };
+      const doll = new Rig(new THREE.Scene(), '', '#aeb4bd'); doll.root.visible = true; doll.hold('hands'); doll.label.removeFromParent();
+      return { ...photoStudio(this.game.app.renderer, 256, 160), gun: only(n => !['glove', 'sleeve', 'muzzleFlash'].includes(n)), hands: only(n => n === 'glove'), knife: bareKnife(), doll };
     })();
     if (it.slot === 'skin') { dressGun(s.gun, id); this.art[id] = s.snap(s.gun); }
+    else if (it.slot === 'knife') { dressGun(s.knife, id); this.art[id] = s.snap(s.knife); }
     else if (it.slot === 'glove') { dressGun(s.hands, '', id); this.art[id] = s.snap(s.hands, [2, 1.2, -1.6], 0.12); }
     else {
       const d = s.doll, head = it.slot === 'hat' || it.slot === 'face';
@@ -539,7 +568,7 @@ export class Casino {
     if (this.stale.size) { const [n] = this.stale; this.stale.delete(n); this.draw([n]); } // one per frame
     this.takePicture(now);
     this.frame = (this.frame || 0) + 1;
-    const s = this.s, live = { crash: s.crash?.phase === 'run', horses: s.horses?.phase === 'play', plinko: this.balls.length > 0, case: this.left('case') > 0 || this.since('case') < (s.case?.left || 0) + 700, bj: s.bj?.phase === 'show', baccarat: s.baccarat?.phase === 'play' };
+    const s = this.s, live = { crash: s.crash?.phase === 'run', plinko: this.balls.length > 0, case: this.left('case') > 0 || this.since('case') < (s.case?.left || 0) + 700, bj: s.bj?.phase === 'show', baccarat: s.baccarat?.phase === 'play' };
     camera.getWorldDirection(_d);
     for (const n in this.b) { // only screens in front of you, fast ones 30 times a second (10 from far away)
       const slow = n.startsWith('slot') || (s[n]?.phase && s[n].phase !== 'idle'), far = Math.hypot(this.b[n].x - camera.position.x, this.b[n].z - camera.position.z) > 22, gap = live[n] ? (far ? 100 : 33) : slow ? 250 : 0;
@@ -562,6 +591,13 @@ export class Casino {
     if (s.wheel) {
       const { phase, out } = s.wheel, k = phase === 'play' ? (now - this.wheelAt) / (ROUNDS.wheel.play - 500) : 1;
       if (out !== null && out !== undefined) { const a = out / 50 * PI2 + PI2 * 5 * ease(k) - PI2 * 5; this.lucky.rotation.z = a; if (k < 1) tick('field', Math.floor(a / PI2 * 50), [11.2, CZ.z1]); }
+    }
+    if (s.horses) {
+      const { phase, out } = s.horses, k = phase === 'play' ? Math.min(1, (now - this.horsesAt) / (ROUNDS.horses.play - 500)) : phase === 'show' ? 1 : 0;
+      this.runners.forEach((m, i) => {
+        const hop = k && k < 1 ? Math.sin(now / 55 + i * 2) * 0.05 : 0, b = this.b.horses;
+        m.position.x = 4.67 + (k ? horseAt(out, i, k) : 0) * 9.6 - b.w / 2; m.position.y = b.h / 2 - 1.07 - i * 0.7 - hop; m.rotation.z = -hop * 1.2;
+      });
     }
     if (s.dice?.out) {
       const k = s.dice.phase === 'play' ? Math.min(1, (now - this.diceAt) / (ROUNDS.dice.play - 600)) : 1;

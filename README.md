@@ -89,7 +89,7 @@ Everybody sees every throw, the room keeps the records, and there are a few coin
 
 - **Tables and machines:** roulette, blackjack (pays 3 to 2, no splitting), baccarat, dice, heads or tails against another player, six slot machines, crash, horse racing, a lucky wheel, plinko and mines. Everybody sees the same wheel, cards and horses.
 - **Fair odds:** the host's PC draws every result after the bets are closed. Bets give back 95 to 99 % over time, and four slot spins in ten pay something.
-- **Shop and cases:** 141 things to wear: hats, masks and glasses, clothes, capes and wings, weapon skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
+- **Shop and cases:** 160 things to wear: hats, masks and glasses, clothes, capes and wings, weapon and knife skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
 - **Everybody starts with 5000 coins.**
 - **Broke?** The cashier gives you 300 coins when you have less than 100.
 
@@ -150,7 +150,11 @@ Everyone has 100 health and one body hitbox: there are no headshot kills. In fig
 
 AK-47 · M4A1-S · Vandal · Phantom · AWP · MP9 · Desert Eagle · USP-S · Glock-18 — each with its own fire rate,
 magazine, reload time, recoil and **procedurally synthesized sound** (transient crack + muzzle body + low thump + room
-reverb, with per-shot pitch variation and synced reload foley). Swap weapons mid-drill with **1 – 9**.
+reverb, with per-shot pitch variation and synced reload foley).
+
+You carry one main weapon, one pistol and one knife. Press **G** to choose them. There are seven knives (combat, bayonet,
+karambit, butterfly, tanto, kukri and stiletto), each with its own way to draw, slash and spin when you inspect it with **V**.
+Left click slashes, right click stabs, and a stab in the back kills.
 
 ### Recoil styles
 
@@ -211,7 +215,11 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 |---|---|
 | **Left click** | Shoot (hold for full-auto) |
 | **Right click** | Aim down sights / sniper scope |
-| **1 – 9** | Switch weapon mid-drill |
+| **1 / 2 / 3** | Main weapon, pistol, knife |
+| **Mouse wheel / Q** | Next weapon / last weapon |
+| **G** | Choose your weapons and knife |
+| **V** | Inspect the weapon |
+| **X** | Parkour: hide or show the knife |
 | **R** | Reload |
 | **C** | Infinite ammo on / off (drills) |
 | **M** | Mute / unmute |
@@ -225,6 +233,8 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | **E** | Free Room: press the button you look at, or join the player you watch |
 | **B** | Free Room: back to the hall |
 | **1 / 2 / 3** | Online, after a match: rematch / next map / back to the room |
+
+Every key can be changed under **Settings → Keys**, and set back one by one or all at once.
 
 ## 🛠️ Build from source
 
@@ -269,10 +279,17 @@ electron/gpu.cjs            asks Windows for the fast graphics card
 - **Everybody starts with 5000 casino coins** (play money); older players with less are filled up once. The rocket (crash) gives back 99% whenever you get out, blows up at the start less often and flies to ×100 at most. Better odds: slots pay on four spins in ten instead of one in four, and dice, horses, baccarat ties, crash and mines all pay more.
 - **Tasks in the training drills:** three new ones every day and 39 achievement steps, all paid in casino coins and shown after the run.
 - **Push your friends on the parkour courses:** checkpoint platforms have pink edges now; close to a friend there, press E or click. Whoever falls continues from that same checkpoint.
-- **Mouse wheel changes the weapon**, in the drills and online.
+- **Knives like in CS:** seven of them, each with its own animations and its own inspect move (**V**), and 19 knife skins in the shop and in the Skin Case. You hold the knife on the parkour courses too; **X** hides it.
+- **One main weapon, one pistol, one knife.** Choose them with **G**; switch with **1 / 2 / 3**, the mouse wheel or **Q**. Each gun keeps its own ammo when you switch.
+- **Change every key** on the new Keys page in the settings, and reset one key or all of them.
+- **Prizes for the fastest on parkour:** coins for a course record, for beating your own best time and for the first three in a race.
+- **Send coins to a friend** on the "Richest players" board in the casino.
+- **You hear where people are:** footsteps, shots and knives get quieter with distance and come from the right side. Walking with Shift is silent.
+- **The horse race no longer slows the game down.**
 - **Less delay online:** other players are shown closer to where they are right now, and positions wait at most 8 ms in a full room.
 - **See the map before you choose it:** the match board and the room menu show a picture of every map.
 - **Casino and game room are much quieter**, and casino tables far away are barely heard.
+- **Everybody in a room needs v3.1.** It cannot share a room with older versions; the game updates itself.
 
 **v3.0.1**
 - **No more stutter when shooting on weaker PCs.** The first shot in every arena froze the picture while the graphics card built its effects; they are ready before the round starts now. A shot takes half the work it did, and gun sounds are mixed once instead of on every shot. With a processor slowed down eight times, firing in a drill went from 80 to 123 FPS.

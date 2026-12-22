@@ -191,3 +191,17 @@ export const WEAPON_DEFINITIONS = {
     flashSize: 0.35
   }
 };
+
+// The knife is not in the list above: every loop over the guns stays a loop over guns
+export const KNIFE = {
+  id: 'knife', name: 'Knife', category: 'Knife', fireRate: 140, magSize: 1, reloadTime: 0, automatic: true, adsZoom: 1, scopeType: 'none',
+  recoil: { climb: 0, ramp: 1, side: [0, 0], bloom: 0 }, recoilRecovery: 9,
+  viewOffset: { x: 0.15, y: -0.125, z: -0.33 }, adsOffset: { x: 0.15, y: -0.125, z: -0.33 }, flashColor: 0xffaa33, flashSize: 0.1
+};
+export const weaponDef = (id) => (id === 'knife' || id === 'stab' ? KNIFE : WEAPON_DEFINITIONS[id]);
+export const slotOf = (id) => (id === 'knife' ? 'knife' : WEAPON_DEFINITIONS[id]?.category.startsWith('Pistol') ? 'side' : 'main');
+// What a player carries: one main gun, one pistol, one knife. Anything else in the save file is replaced
+export function cleanLoadout(l, knives) {
+  const gun = (id, slot, or) => (typeof id === 'string' && Object.hasOwn(WEAPON_DEFINITIONS, id) && slotOf(id) === slot ? id : or);
+  return { main: gun(l?.main, 'main', 'ak47'), side: gun(l?.side, 'side', 'deagle'), knife: Object.hasOwn(knives, l?.knife ?? '') ? l.knife : 'karambit' };
+}

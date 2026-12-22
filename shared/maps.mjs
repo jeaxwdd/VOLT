@@ -23,8 +23,11 @@ export const SKILLS = { easy: 'Easy bots', normal: 'Normal bots', hard: 'Hard bo
 export const teamSize = (size) => size.split('v').map(Number);
 
 // Damage per body hit. Health is 100 and there is no headshot bonus.
-export const DAMAGE = { ak47: 27, m4a1: 25, vandal: 28, deagle: 45, usps: 24, glock: 20, awp: 90, phantom: 23, mp9: 17 };
-export const FIRE_RPM = { ak47: 600, m4a1: 600, vandal: 585, deagle: 260, usps: 350, glock: 400, awp: 45, phantom: 660, mp9: 850 };
+export const DAMAGE = { ak47: 27, m4a1: 25, vandal: 28, deagle: 45, usps: 24, glock: 20, awp: 90, phantom: 23, mp9: 17, knife: 40, stab: 65 };
+export const FIRE_RPM = { ak47: 600, m4a1: 600, vandal: 585, deagle: 260, usps: 350, glock: 400, awp: 45, phantom: 660, mp9: 850, knife: 140, stab: 60 };
+// Knives: how far they reach from the eyes, how far apart two players may be for the server, and what a cut into the back does
+export const KNIFE_REACH = 2.1, KNIFE_FAR = 3.4, BACK = { knife: 80, stab: 100 };
+export const fromBehind = (p, v) => { const x = v[0] - p[0], z = v[2] - p[2], far = Math.hypot(x, z) || 1; return (-Math.sin(v[3]) * x - Math.cos(v[3]) * z) / far > 0.5; };
 export const GUN_ORDER = ['mp9', 'phantom', 'ak47', 'vandal', 'm4a1', 'deagle', 'usps', 'glock', 'awp'];
 
 export const box = (x, y, z, w, h, d, c, extra) => ({

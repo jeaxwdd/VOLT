@@ -138,7 +138,7 @@ export class Gates {
     [1, -1].forEach((s, i) => {
       const open = near(s), was = this.k[i];
       this.k[i] = Math.max(0, Math.min(1, was + (open ? 3 : -2) * delta));
-      if (open && !was && Math.hypot(c.x - s * GX, c.z - FRONT) < 12) soundManager.playCasino(i ? 'slide' : 'door', 0.7);
+      if (open && !was) soundManager.playAt({ x: s * GX, y: 1.5, z: FRONT }, 5, false, () => soundManager.playCasino(i ? 'slide' : 'door', 0.9));
     });
     this.place();
     const arcade = inArcade(c.x, c.z), casino = !arcade && c.z > CZ.z0 && Math.abs(c.x) < CZ.x + 0.3, hall = !arcade && !casino;

@@ -19,8 +19,23 @@ const GUN_SOUNDS = {
 // Casino and game room sounds repeat all the time, so they stay well below the guns
 const CASINO_VOLUME = 0.35;
 
+// Volume, side and dullness of a sound: half as loud at `near` metres, then quickly less; far away and
+// behind walls the high notes get lost first
+export function placeSound(ears, pos, near, behind = false) {
+  const x = pos.x - ears.x, y = pos.y - ears.y, z = pos.z - ears.z, far = Math.hypot(x, y, z), flat = Math.hypot(x, z) || 1;
+  const right = (x * Math.cos(ears.yaw) - z * Math.sin(ears.yaw)) / flat, front = (-x * Math.sin(ears.yaw) - z * Math.cos(ears.yaw)) / flat;
+  const close = Math.min(1, far / 2); // right next to you it comes from everywhere
+  return {
+    volume: (behind ? 0.6 : 1) / (1 + (far / near) ** 1.5),
+    pan: right * 0.85 * close,
+    freq: Math.max(500, Math.min(behind ? 1300 : 20000, 20000 / (1 + (far / near) * 1.2) * (front < 0 ? 1 + front * 0.35 * close : 1)))
+  };
+}
+
 class SoundEngine {
   constructor() {
+    this.ears = { x: 0, y: 0, z: 0, yaw: 0 };
+    this.out = null;
     this.ctx = null;
     this.isMuted = false;
     this.masterVolume = 0.7;
@@ -92,10 +107,34 @@ class SoundEngine {
     return this.isMuted;
   }
 
+  // ---------- where a sound comes from ----------
+  // Ears of the player: set every frame
+  listen(x, y, z, yaw) { Object.assign(this.ears, { x, y, z, yaw }); }
+
+  // Plays a sound somewhere in the world. near = distance at which it is half as loud, behind = a wall is in between
+  playAt(pos, near, behind, play) {
+    const p = placeSound(this.ears, pos, near, behind);
+    if (p.volume < 0.02) return;
+    this.ensureContext();
+    const ctx = this.ctx, g = ctx.createGain(), dull = ctx.createBiquadFilter(), side = ctx.createStereoPanner();
+    g.gain.value = p.volume; dull.type = 'lowpass'; dull.Q.value = 0.3; dull.frequency.value = p.freq; side.pan.value = p.pan;
+    g.connect(dull).connect(side).connect(this.sfxGain);
+    this.out = g; // everything play() makes goes through here
+    try { play(); } finally { this.out = null; }
+  }
+
+  playStep(landing = false) {
+    this.ensureContext();
+    const t = this.ctx.currentTime, k = landing ? 1.5 : 0.85 + Math.random() * 0.3;
+    this.noise(t, 0.09 * k, { freq: 420 * (0.9 + Math.random() * 0.3), freqEnd: 130, gain: 0.75 * k });
+    this.noise(t + 0.012, 0.04, { type: 'bandpass', freq: 1700 + Math.random() * 500, q: 0.8, gain: 0.16 * k });
+    this.tone(t, 0.07, { f0: 105, f1: 48, gain: 0.32 * k });
+  }
+
   // ---------- building blocks ----------
 
   // Filtered noise burst with exponential decay
-  noise(t, dur, { type = 'lowpass', freq = 1000, freqEnd = null, q = 0.7, gain = 1, dest = this.sfxGain } = {}) {
+  noise(t, dur, { type = 'lowpass', freq = 1000, freqEnd = null, q = 0.7, gain = 1, dest = this.out || this.sfxGain } = {}) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -114,7 +153,7 @@ class SoundEngine {
   }
 
   // Oscillator sweep f0 -> f1 with exponential decay
-  tone(t, dur, { type = 'sine', f0 = 440, f1 = null, gain = 0.3, dest = this.sfxGain, drive = false } = {}) {
+  tone(t, dur, { type = 'sine', f0 = 440, f1 = null, gain = 0.3, dest = this.out || this.sfxGain, drive = false } = {}) {
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
     osc.type = type;
@@ -164,24 +203,17 @@ class SoundEngine {
   }
 
   // volume / pan are for other players' shots online
-  playGunshot(gunType = 'ak47', volume = 1, pan = 0) {
+  playGunshot(gunType = 'ak47') {
     this.ensureContext();
     const gun = GUN_SOUNDS[gunType] ? gunType : 'ak47', ctx = this.ctx;
     if (!this.shots[gun]) return; // still being mixed: only in the first moment after the start
-    const src = ctx.createBufferSource(), g = ctx.createGain();
+    const src = ctx.createBufferSource();
     src.buffer = this.shots[gun];
     src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.08; // per-shot pitch variance
-    g.gain.value = volume;
-    let out = src.connect(g);
-    if (pan) {
-      const side = ctx.createStereoPanner();
-      side.pan.value = pan;
-      out = out.connect(side);
-    }
-    out.connect(this.sfxGain);
+    src.connect(this.out || this.sfxGain);
     src.start();
 
-    if (GUN_SOUNDS[gun].bolt && volume === 1) this.playBolt(ctx.currentTime + 0.55);
+    if (GUN_SOUNDS[gun].bolt && !this.out) this.playBolt(ctx.currentTime + 0.55);
   }
 
   playBolt(t = this.ctx.currentTime) {
@@ -211,6 +243,27 @@ class SoundEngine {
     const t = this.ctx.currentTime;
     this.noise(t, 0.16, { type: 'bandpass', freq: 500, freqEnd: 1600, q: 0.7, gain: 0.35 });
     this.tone(t + 0.03, 0.12, { type: 'sine', f0: 170, f1: 60, gain: 0.4 });
+  }
+
+  playKnife(what) {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    const air = (at, dur, freq, freqEnd, gain) => this.noise(t + at, dur, { type: 'bandpass', freq, freqEnd, q: 1.1, gain });
+    const metal = (at, freq, dur, gain) => { this.tone(t + at, dur, { type: 'triangle', f0: freq, f1: freq * 0.985, gain }); this.tone(t + at, dur * 0.7, { f0: freq * 1.51, gain: gain * 0.5 }); };
+    switch (what) {
+      case 'swing': case 'swish': air(0, 0.15, 900, 3400, what === 'swing' ? 0.34 : 0.2); break;
+      case 'stab': air(0.1, 0.2, 500, 2200, 0.42); break;
+      case 'spin': air(0, 0.17, 1500, 2600, 0.11); break;
+      case 'cloth': air(0, 0.16, 700, 450, 0.1); break;
+      case 'draw': air(0, 0.18, 2600, 6200, 0.16); metal(0.05, 3900, 0.32, 0.035); break;
+      case 'ring': metal(0, 3300, 0.8, 0.03); break;
+      case 'click': air(0, 0.03, 4200, 3600, 0.28); metal(0, 2900, 0.05, 0.05); break;
+      case 'clack': air(0, 0.05, 2600, 1800, 0.36); metal(0, 1900, 0.08, 0.07); break;
+      case 'snap': air(0, 0.035, 3400, 2400, 0.4); metal(0.01, 2500, 0.14, 0.07); break;
+      case 'catch': air(0, 0.06, 420, 260, 0.36); break;
+      case 'flesh': air(0, 0.1, 700, 240, 0.7); this.tone(t, 0.12, { f0: 150, f1: 55, gain: 0.45 }); break;
+      case 'wall': air(0, 0.05, 3000, 1800, 0.35); metal(0, 2700, 0.22, 0.09); break;
+    }
   }
 
   playDryFire() {

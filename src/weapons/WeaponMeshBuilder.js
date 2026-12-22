@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createKnifeMesh } from './knives.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Guns are drawn as side profiles in metres: `f` = forward from the trigger, `y` = up.
@@ -135,16 +136,26 @@ const textures = () => maps ??= {
   })
 };
 
+const material = (envMap, color, metalness, roughness, map, repeat, env = 0.9) => {
+  const m = new THREE.MeshStandardMaterial({ color, metalness, roughness, map, envMap, envMapIntensity: env });
+  if (repeat) { m.map = map.clone(); m.map.repeat.set(repeat, repeat); } // profile uv is in metres
+  return m;
+};
+
 export class WeaponMeshBuilder {
+  static createKnife(id) {
+    const group = createKnifeMesh(id, Parts, (...a) => material(this.envMap, ...a), textures().worn), flash = new THREE.Group();
+    flash.name = 'muzzleFlash'; // empty: a knife has no fire, but it has a front end
+    flash.position.set(0, 0, -0.2);
+    group.add(flash);
+    return group;
+  }
+
   static createWeaponMesh(weaponId, def) {
     const group = new THREE.Group();
     group.name = `weapon_${weaponId}`;
     const { wood, worn } = textures();
-    const mat = (color, metalness, roughness, map, repeat, env = 0.9) => {
-      const m = new THREE.MeshStandardMaterial({ color, metalness, roughness, map, envMap: this.envMap, envMapIntensity: env });
-      if (repeat) { m.map = map.clone(); m.map.repeat.set(repeat, repeat); } // profile uv is in metres
-      return m;
-    };
+    const mat = (...a) => material(this.envMap, ...a);
     const isWood = weaponId === 'ak47';
     const parts = new Parts();
     (BUILD[weaponId] || BUILD.glock)(parts);

@@ -771,3 +771,44 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .oh-power u { position: absolute; inset: 0; background: linear-gradient(90deg, #2fe6ff, #ff3da6); transform-origin: left; transform: scaleX(0); }
 .oh-power s { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(120, 255, 90, 0.85); box-shadow: 0 0 8px #7dff5a; }
 .oh-power span:empty { visibility: hidden; }
+
+.slot-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 10px; font: 600 17px var(--font-display); }
+.slot-title:first-child { margin-top: 0; }
+.weapon-hint { display: flex; align-items: center; gap: 6px; font: 500 11.5px var(--font-display); color: var(--muted); }
+.hud-ammo-box.is-knife .ammo-count-display { display: none; }
+/* Weapons to carry (G) */
+.choose-card {
+  width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2c2c33 transparent;
+  padding: 22px 26px 24px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px;
+}
+.choose-card header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
+.choose-card h3 { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font: 600 14px var(--font-display); color: var(--muted); }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 8px; }
+.pick {
+  display: grid; gap: 4px; padding: 8px 10px 9px; text-align: left;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+  font: 600 13.5px var(--font-display); color: var(--text); transition: border-color 0.15s, transform 0.1s;
+}
+.pick:hover { border-color: var(--line-strong); }
+.pick:active { transform: scale(0.98); }
+.pick.selected { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), transparent 80%), var(--surface-2); }
+.pick-skins { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; font-size: 12.5px; color: var(--dim); }
+.pick-skins b { min-width: 104px; font: 600 14px var(--font-display); color: var(--muted); }
+.pick-skins .btn-chip { display: inline-flex; align-items: center; gap: 6px; }
+.pick-skins .btn-chip.selected { border-color: var(--accent); color: var(--text); }
+.pick-skins i { width: 10px; height: 10px; border-radius: 50%; }
+/* Settings > Keys */
+#keys-page .settings-card { animation: none; }
+.keys-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.keys-head .helper-text { color: var(--muted); font-size: 13px; }
+.keys-head button:disabled, .key-back:disabled { opacity: 0.3; pointer-events: none; }
+.key-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); }
+.key-row:first-of-type { border-top: 0; }
+.key-set { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 8px; border-radius: 6px; font: 500 14px var(--font-body); color: var(--text); text-align: left; }
+.key-set:hover { background: rgba(255, 255, 255, 0.04); }
+.key-set kbd { min-width: 44px; padding: 4px 10px; text-align: center; font: 600 13px var(--font-display); background: var(--field); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; }
+.key-set.moved kbd { border-color: var(--accent); color: var(--accent); }
+.key-set.waiting kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.key-back { width: 30px; height: 30px; border-radius: 6px; font-size: 16px; color: var(--muted); }
+.key-back:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+#settings-nav { grid-template-columns: repeat(5, 1fr); max-width: 760px; }

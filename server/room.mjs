@@ -5,13 +5,13 @@
 // ponytail: hits are trusted after range/rate checks - fine among friends, a public
 // server would need position history and line-of-sight checks.
 import { LOBBY, SIDES, DRILLS, AIM_TIME, BOOTHS, laneMap, newTarget, zoneOf, boothOf, inStart } from '../shared/freeroom.mjs';
-import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor, PUSH, canPush } from '../shared/maps.mjs';
+import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, KNIFE_FAR, BACK, fromBehind, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor, PUSH, canPush } from '../shared/maps.mjs';
 import { PAY } from '../shared/casino.mjs';
 import { Casino } from './casino.mjs';
 import { Arcade } from './arcade.mjs';
 import { BOT_NAMES, BOT_GUNS } from './bots.mjs';
 
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 // Bad connections must not be an advantage: whoever is cut off keeps no moves or hits from that time
 const LATE_MS = 350, CUT_MS = 700, GONE_MS = 8000;
 const MAX_FIGHTERS = 14;
@@ -98,7 +98,7 @@ export class Room {
       lanes: this.lanes, aimBest: this.aimBest, booths: this.booths.map(({ endsAt, ...b }) => ({ ...b, left: endsAt ? Math.max(0, endsAt - this.now()) : 0 })),
       players: this.list().map(p => ({
         id: p.id, name: p.name, color: p.color, team: p.team, hp: p.hp, alive: p.alive, spec: p.spec, k: p.k, d: p.d, score: p.score,
-        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag, coins: p.coins, wear: p.wear, zone: p.zone
+        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag, coins: p.coins, wear: p.wear, zone: p.zone, kn: p.kn
       }))
     };
   }
@@ -397,6 +397,11 @@ export class Room {
       title = '{0} wins';
     }
     this.result = { title, name, why, order: order.map(p => p.id) };
+    if (this.mode === 'parkour' && order.length > 1) order.slice(0, 3).forEach((p, i) => { // the fastest three
+      if (!p.ft) return;
+      this.casino.give(p, PAY.podium[i], 'Fastest on the course');
+      this.notice('{0}. {1}: {2} s, +{3} coins', i + 1, p.name, (p.ft / 1000).toFixed(2), PAY.podium[i]);
+    });
     if (this.def.pvp) for (const p of this.active()) { // paid for the whole match, more for the winners
       const won = this.teamScore ? lost && p.team !== lost : title === '{0} wins' && p === order[0];
       this.casino.give(p, PAY.match + (won ? PAY.win : 0), 'Match');
@@ -443,10 +448,12 @@ export class Room {
     if (p.team && p.team === v.team) return;
     if (num(m.c) && p.late > LATE_MS) return; // fired at where everybody was before the connection dropped
     const gun = this.gunFor(p), now = this.now();
-    if (gun && gun !== m.w) return;
+    const knife = Object.hasOwn(BACK, m.w); // allowed next to every gun, but only up close
+    if (gun && gun !== m.w && !knife) return;
+    if (knife && Math.hypot(v.pos[0] - p.pos[0], v.pos[1] - p.pos[1], v.pos[2] - p.pos[2]) > KNIFE_FAR) return;
     if (now < v.spawnedAt + PROTECT_MS || now - p.lastHit < 60000 / FIRE_RPM[m.w] * 0.6) return;
     p.lastHit = now;
-    v.hp = Math.max(0, v.hp - DAMAGE[m.w]);
+    v.hp = Math.max(0, v.hp - (knife && fromBehind(p.pos, v.pos) ? BACK : DAMAGE)[m.w]);
     v.hurtBy = p.id;
     v.hurtAt = now;
     this.all({ t: 'hurt', id: v.id, by: p.id, hp: v.hp });
@@ -516,9 +523,13 @@ export class Room {
     const ms = now - p.start, first = !this.list().some(q => q.ft);
     if (!p.ft || ms < p.ft) p.ft = ms;
     const rec = this.records[course.key];
-    if (!rec || ms < rec.ms) this.records[course.key] = { name: p.name, ms };
-    this.all({ t: 'finish', id: p.id, ms, map: course.key });
     const [id, level] = course.key.split('/');
+    if (!rec || ms < rec.ms) this.records[course.key] = { name: p.name, ms, id: p.id };
+    this.all({ t: 'finish', id: p.id, ms, map: course.key });
+    if (rec && ms < rec.ms) { // the first time on a course is only the one to beat
+      this.casino.give(p, (rec.id === p.id ? PAY.better : PAY.record) * PAY.jump[level], 'Course record');
+      this.notice('{0} has the new record: {1} s', p.name, (ms / 1000).toFixed(2));
+    }
     this.casino.give(p, (MAPS[id].path.length - 1) * PAY.jump[level], 'Course finished');
     if (course.free || this.mode !== 'parkour') return;
     if (first) this.endsAt = Math.min(this.endsAt, now + 60000);
@@ -689,10 +700,15 @@ export class Room {
       case 'shoot':
         if (!Array.isArray(m.e) || m.e.length !== 3 || !m.e.every(num) || !isGun(m.w) || p.spec) return;
         if (this.phase === 'live' && !this.canFight(p)) return;
-        if (inLobby) for (const b of this.booths) if (b.by === p.id) b.shots++;
+        if (inLobby && !Object.hasOwn(BACK, m.w)) for (const b of this.booths) if (b.by === p.id) b.shots++;
         this.all({ t: 'shoot', id: p.id, e: m.e, w: m.w }, p);
         return;
       case 'hit': return this.hit(p, m);
+      case 'hold': // the others see what I have in my hands
+        if (p.kn === !!m.k) return;
+        p.kn = !!m.k;
+        this.dirty = true;
+        return;
       case 'thit': return this.hitTarget(p, m.i);
       case 'cp': return this.checkpoint(p, m.i);
       case 'fell': return this.fell(p);

@@ -8,7 +8,7 @@ import { MODES, MAPS, SIZES, BOTS, SKILLS, LEVELS, mapsFor } from '../../shared/
 import { LOBBY, HALL, SIDES, BOOTHS, DRILLS, COURSES, ACCENT, DOOR_Z, PLANTS, laneMap, targetX } from '../../shared/freeroom.mjs';
 import { Board, Pointer } from './boards.js';
 import { t } from '../core/i18n.js';
-import { ITEMS } from '../../shared/casino.mjs';
+import { ITEMS, PAY } from '../../shared/casino.mjs';
 import { HATS } from './hats.js';
 import { OUTFITS, FACES as MASKS, BACKS } from './clothes.js';
 
@@ -108,6 +108,12 @@ const SHAPES = {
   hands: () => [-1, 1].flatMap(k => [ // without a gun, in the casino
     [limb([0.225 * k, 0.02, 0], [0.285 * k, -0.26, 0.02], 0.068, 0.055), 0xffffff, true], [limb([0.285 * k, -0.26, 0.02], [0.27 * k, -0.5, -0.07], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).scale(0.8, 1.3, 1).translate(0.268 * k, -0.56, -0.09), GLOVE]
   ]),
+  blade: () => [ // right hand forward with the knife, left hand up as a guard
+    [limb([0.225, 0.02, 0], [0.3, -0.22, -0.1], 0.068, 0.055), 0xffffff, true], [limb([0.3, -0.22, -0.1], [0.17, -0.1, -0.36], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.054, 9, 7).translate(0.16, -0.09, -0.39), GLOVE],
+    [limb([-0.225, 0.02, 0], [-0.29, -0.2, -0.08], 0.068, 0.055), 0xffffff, true], [limb([-0.29, -0.2, -0.08], [-0.12, -0.08, -0.3], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).translate(-0.1, -0.07, -0.32), GLOVE],
+    [cube(0.026, 0.13, 0.034).rotateX(-0.7).translate(0.155, -0.08, -0.4), 0x17181b], [cube(0.034, 0.018, 0.075).rotateX(-0.7).translate(0.152, -0.025, -0.45), 0x17181b],
+    [new THREE.ConeGeometry(0.024, 0.27, 4).scale(0.35, 1, 1.15).rotateX(-0.7).translate(0.15, 0.08, -0.535), 0xaeb4bd]
+  ],
   arms: () => [
     [limb([0.225, 0.02, 0], [0.3, -0.21, -0.08], 0.068, 0.055), 0xffffff, true], [limb([0.3, -0.21, -0.08], [0.12, -0.14, -0.27], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).translate(0.1, -0.13, -0.29), GLOVE],
     [limb([-0.225, 0.02, 0], [-0.2, -0.2, -0.24], 0.068, 0.055), 0xffffff, true], [limb([-0.2, -0.2, -0.24], [0.02, -0.11, -0.53], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).translate(0.05, -0.105, -0.55), GLOVE],
@@ -120,7 +126,7 @@ const SHAPES = {
 const _d = new THREE.Vector3(), _f = new THREE.Vector3();
 const LIGHT = new THREE.Vector3(0.35, 0.85, -0.4).normalize();
 const shaped = {}; // part + colour -> finished geometry, shared by everyone who wears it
-const GUN_PARTS = new Set([STEEL, 0x3a3d43]);
+const GUN_PARTS = new Set([STEEL, 0x3a3d43, 0xaeb4bd]);
 // Parts with the light painted on: [geometry, colour, takes the player's colour?, glows?]
 export function bake(parts, color = '#ffffff', swap) {
   const c = new THREE.Color(), tint = new THREE.Color(color), n = new THREE.Vector3();
@@ -141,7 +147,7 @@ export function bake(parts, color = '#ffffff', swap) {
 }
 const EXTRA = { hat: HATS, face: MASKS, back: BACKS }, POUCH = 0x282b31, PACK = 0xb4b4b4, PACK2 = 0x8c8c8c;
 function shape(part, color, wear = {}) {
-  const skin = part === 'arms' ? wear.skin || '' : '', glove = part === 'arms' || part === 'hands' ? wear.glove || '' : '';
+  const skin = part === 'arms' ? wear.skin || '' : part === 'blade' ? wear.knife || '' : '', glove = part === 'arms' || part === 'hands' || part === 'blade' ? wear.glove || '' : '';
   if (EXTRA[part]) return shaped[part + wear[part]] ??= bake(EXTRA[part][wear[part]]());
   const o = part === 'head' ? null : OUTFITS[wear.outfit], back = part === 'body' && wear.back;
   return shaped[part + color + skin + glove + (o ? wear.outfit : '') + (back ? '+' : '')] ??= bake([
@@ -177,6 +183,7 @@ export class Rig {
     this.root.add(this.hips);
     this.legs = [-0.095, 0.095].map(x => { const thigh = mesh('thigh', this.hips, x, 0.9); return [thigh, mesh('shin', thigh, 0, -0.42)]; });
     this.kick = 0;
+    this.holds = 'arms';
     this.label = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
     this.label.position.y = 2.15;
     this.label.scale.set(1.6, 0.4, 1);
@@ -196,7 +203,7 @@ export class Rig {
       this.wear = wear;
       for (const k in this.extra) this.extra[k].visible = !!wear[k];
       this.label.position.y = wear.hat ? 2.35 : 2.15;
-      for (const [part, m] of this.parts) if (!EXTRA[part] || wear[part]) m.geometry = shape(part === 'arms' && this.unarmed ? 'hands' : part, color, wear);
+      for (const [part, m] of this.parts) if (!EXTRA[part] || wear[part]) m.geometry = shape(part === 'arms' ? this.holds : part, color, wear);
     }
     const key = name + color;
     if (this.key === key) return;
@@ -211,10 +218,11 @@ export class Rig {
     this.label.material.needsUpdate = true;
   }
 
-  disarm(on) {
-    if (this.unarmed === on) return;
-    this.unarmed = on;
-    this.gun.geometry = shape(on ? 'hands' : 'arms', this.color, this.wear);
+  // 'arms' with a gun, 'blade' with a knife, 'hands' with nothing
+  hold(what) {
+    if (this.holds === what) return;
+    this.holds = what;
+    this.gun.geometry = shape(what, this.color, this.wear);
   }
 
   pose(x, y, z, yaw, pitch, delta) {
@@ -224,11 +232,11 @@ export class Rig {
     this.root.rotation.y = yaw;
     this.head.rotation.x = pitch * 0.7;
     this.kick *= Math.exp(-delta * 16);
-    this.gun.rotation.x = this.unarmed ? 0 : pitch * 0.9 + this.kick;
+    this.gun.rotation.x = this.holds === 'hands' ? 0 : pitch * 0.9 + this.kick;
     this.gun.position.z = this.kick * 0.8;
     // Legs follow the distance covered, so steps match the speed; in the air they tuck
     const dist = Math.hypot(dx, dz), speed = delta > 0 ? dist / delta : 0;
-    const air = delta > 0 && Math.abs(dy / delta) > 2.5, soft = Math.min(1, delta * 12);
+    const air = this.air = delta > 0 && Math.abs(dy / delta) > 2.5, soft = Math.min(1, delta * 12);
     this.swing += ((air ? 0.5 : Math.min(1, speed / 6)) - this.swing) * soft;
     // Direction of travel seen from the player; running backwards plays the steps backwards
     let turn = 0, way = 1;
@@ -572,7 +580,7 @@ export class World {
         { text: t('{0} jumps', jumps(l.map)), x: 5, y: 3.6, w: 6, size: 0.72, color: '#aab1bf', weight: 500 },
         { text: there.length ? t('RUNNING NOW') : '', x: 19.4, y: 0.75, w: 10.8, size: 0.62, align: 'right', color: accent },
         { text: there.length ? there.join(', ') : t('Free'), x: 19.4, y: 2.05, w: 10.8, size: 1.25, align: 'right', color: there.length ? '#ffffff' : '#4fb286' },
-        { text: best ? t('Record {0} s, {1}', (best.ms / 1000).toFixed(2), best.name) : t('No record yet'), x: 19.4, y: 3.6, w: 10.8, size: 0.62, align: 'right', color: '#aab1bf', weight: 500 }
+        { text: best ? t('Record {0} s, {1}', (best.ms / 1000).toFixed(2), best.name) + `  ·  ${t('beat it: +{0}', Math.round(PAY.record * PAY.jump[l.level]))}` : t('No record yet'), x: 17.4, y: 3.6, w: 12.8, size: 0.62, align: 'right', color: '#aab1bf', weight: 500 }
       ] });
       this.laneBoards[side].show({ accent, items: [
         { text: t('CHOOSE A COURSE'), x: 0.35, y: 0.45, w: 6, size: 0.42 },

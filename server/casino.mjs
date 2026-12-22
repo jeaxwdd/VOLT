@@ -69,6 +69,7 @@ export class Casino {
 
   // ---------- messages ----------
   message(p, m) {
+    if (m.g === 'shop' && m.a === 'wear' && !p.bot) return this.shop(p, m); // clothes can be changed anywhere
     if (p.bot || p.zone !== 'casino' || this.room.playing || typeof m.g !== 'string') return;
     const n = m.n;
     if (Object.hasOwn(this.rounds, m.g)) return this.roundMessage(p, m);
@@ -81,6 +82,7 @@ export class Casino {
       case 'plinko': return this.drop(p, n);
       case 'case': return this.open(p, m.id);
       case 'shop': return this.shop(p, m);
+      case 'send': return this.send(p, this.room.players.get(m.id), n);
       case 'help':
         if (p.coins + this.due(p) >= HELP.below) return this.tell(p, 'Come back when you have less than {0} coins', HELP.below);
         if (this.now() - p.helpAt < HELP.every) return this.tell(p, 'The cashier helps again in {0} s', Math.ceil((HELP.every - this.now() + p.helpAt) / 1000));
@@ -275,6 +277,14 @@ export class Casino {
     else return;
     this.wallet(p);
     this.push('duel');
+  }
+
+  // ---------- coins for a friend ----------
+  send(p, to, n) {
+    if (!to || to === p || to.bot || !whole(n) || to.coins + n > 1e9 || !this.take(p, n, 1e9)) return;
+    this.wallet(p);
+    this.give(to, n, 'A present');
+    this.room.notice('{0} gave {1} {2} coins', p.name, to.name, n);
   }
 
   // ---------- shop ----------
