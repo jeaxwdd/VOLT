@@ -256,9 +256,14 @@ electron/main.cjs           desktop wrapper (window, FPS switches, room hosting)
 src/online/p2p.js           room codes: direct connections between players
 electron/update.cjs         automatic updates from jeaxtech.org
 electron/discord.cjs        Discord Rich Presence over the local IPC pipe
+electron/gpu.cjs            asks Windows for the fast graphics card
 ```
 
 ## 📝 What's new
+
+**v3.0.1**
+- **No more stutter when shooting on weaker PCs.** The first shot in every arena froze the picture while the graphics card built its effects; they are ready before the round starts now. A shot takes half the work it did, and gun sounds are mixed once instead of on every shot. With a processor slowed down eight times, firing in a drill went from 80 to 123 FPS.
+- **Laptops with two graphics cards:** the game asks Windows for the fast one (Settings > Display > Graphics; a choice you made there stays). If it still runs on the slow one, the menu says so and tells you what to do.
 
 **v3.0**
 - **New name: VOLT** (it was AimLabs Pro). The setup replaces the old version; settings, records and coins stay.

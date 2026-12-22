@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AutoQuality, GpuQueue, LEVELS } from '../src/core/AutoQuality.js';
+import { AutoQuality, GpuQueue, LEVELS, betterCard } from '../src/core/AutoQuality.js';
 
 const feed = (q, n, ...a) => { for (let i = 0; i < n; i++) q.sample(...a); return q.level; };
 
@@ -29,4 +29,13 @@ assert.deepEqual(read, [0, 1]);
 done = true;
 gpu.wait();
 assert.equal(read.length, 2);
+// Which card: only speak up when a faster one is really there
+const RTX = 'NVIDIA GeForce RTX 3050 Laptop GPU', UHD = 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009A60) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+const VEGA = 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+assert.equal(betterCard(UHD, ['Intel(R) UHD Graphics', RTX]), RTX);
+assert.equal(betterCard(VEGA, ['AMD Radeon(TM) Graphics', RTX]), RTX);
+assert.equal(betterCard(VEGA, ['AMD Radeon(TM) Graphics', 'AMD Radeon RX 6600M']), 'AMD Radeon RX 6600M');
+assert.equal(betterCard(UHD, ['Intel(R) UHD Graphics', 'Microsoft Basic Render Driver']), undefined);
+assert.equal(betterCard(`ANGLE (NVIDIA, ${RTX} (0x000025A2) Direct3D11)`, ['Intel(R) UHD Graphics', RTX]), undefined);
+assert.equal(betterCard('ANGLE (AMD, AMD Radeon RX 6700 XT (0x000073DF) Direct3D11)', ['AMD Radeon RX 6700 XT', RTX]), undefined);
 console.log('quality: all checks passed');

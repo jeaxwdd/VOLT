@@ -52,6 +52,12 @@ export class GpuQueue {
   }
 }
 
+// Name of a faster card in this PC when the game got the slow one in the processor
+export function betterCard(used, cards) {
+  if (!/intel(?!.*\barc\b)|radeon(\(tm\))? (vega \d+ )?graphics/i.test(used)) return undefined;
+  return cards.find(c => /nvidia|geforce|radeon (rx|pro)|\barc\b/i.test(c));
+}
+
 // Each level: share of the chosen render scale, and whether arenas use cheap lighting
 export const LEVELS = [
   { scale: 1, simple: false },

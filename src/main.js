@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import confetti from 'canvas-confetti';
 import { soundManager } from './audio/SoundEngine.js';
 import { settingsManager } from './core/SettingsManager.js';
-import { GpuQueue, AutoQuality, LEVELS } from './core/AutoQuality.js';
+import { GpuQueue, AutoQuality, LEVELS, betterCard } from './core/AutoQuality.js';
 import { ParticleSystem } from './core/ParticleSystem.js';
 import { MapManager, MAP_DEFINITIONS } from './environment/MapManager.js';
 import { WEAPON_DEFINITIONS } from './weapons/WeaponDefinitions.js';
@@ -169,12 +169,7 @@ class AimGameApp {
     this.weaponController.setMeshHidden(true); // menu first
     onWallet(() => this.weaponController.dress());
 
-    // Pre-warm particle/tracer shaders behind the menu so the first shot of the
-    // session doesn't pay a one-time shader compile
-    const far = new THREE.Vector3(0, -50, 0);
-    this.particleSystem.createTargetExplosion(far, 0xffffff, 2);
-    this.particleSystem.createHitSparks(far, new THREE.Vector3(0, 1, 0), 0xffffff, 2);
-    this.particleSystem.createTracer(far, far.clone().setX(1));
+    this.particleSystem.warm();
   }
 
   initThree() {
@@ -197,6 +192,7 @@ class AimGameApp {
     this.gpuName = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
     this.displayHz = 60; // the desktop app knows the real one
     window.desktop?.displayHz?.().then(hz => { if (hz > 0) this.displayHz = hz; });
+    window.desktop?.cards?.().then(cards => { this.fasterCard = betterCard(this.gpuName, cards); this.showGpuInfo(); });
     document.getElementById('app-version').textContent = version;
     const updateBtn = document.getElementById('btn-update');
     let update = null;
@@ -273,6 +269,9 @@ class AimGameApp {
     el.textContent = t('Graphics card: {0}', software ? t('none, the processor draws everything') : name)
       + ` · ${this.canvas.width} × ${this.canvas.height}`;
     document.getElementById('gpu-warning').classList.toggle('hidden', !software);
+    const slow = document.getElementById('gpu-slow');
+    slow.classList.toggle('hidden', !this.fasterCard);
+    if (this.fasterCard) slow.textContent = t('VOLT is running on {0}, not on your fast {1}. Close the game and open it again. Still here? Plug the monitor into the graphics card, or pick High performance for VOLT in Windows Settings > Display > Graphics.', name, this.fasterCard);
   }
 
   // Raw input = Chromium's unadjustedMovement (bypasses OS mouse acceleration),
@@ -1436,6 +1435,8 @@ class AimGameApp {
     this.weaponController.initWeapon(this.selectedWeaponId); // fresh magazine
     this.weaponController.resetRecoil();
     this.particleSystem.clearAll();
+    this.particleSystem.warm();
+    this.weaponController.warm();
     // Lock now, while we still have the click's user activation
     this.lockPointer();
     this.uiOverlay.classList.add('hidden');
@@ -1677,6 +1678,8 @@ class AimGameApp {
     this.offlineView = { infinite: this.weaponController.infiniteAmmo, weapon: this.selectedWeaponId };
     this.particleSystem.clearAll();
     this.particleSystem.scene = game.world.scene;
+    this.particleSystem.warm();
+    this.weaponController.warm();
     game.world.scene.add(this.camera); // the camera carries the gun and its lights
     document.body.classList.add('is-online');
     this.setPauseTexts();

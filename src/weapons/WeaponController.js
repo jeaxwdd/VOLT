@@ -213,8 +213,16 @@ export class WeaponController {
     const flash = this.muzzleFlash;
     if (!flash) return;
     flash.visible = true;
+    flash.scale.setScalar(1);
     flash.rotation.z = Math.random() * Math.PI * 2;
     this.muzzleLight.intensity = 2;
+    this.flashTimer = 0.04;
+  }
+
+  // Draws the flash once, too small to see: its shader is ready before the first shot
+  warm() {
+    this.muzzleFlash.visible = true;
+    this.muzzleFlash.scale.setScalar(1e-4);
     this.flashTimer = 0.04;
   }
 

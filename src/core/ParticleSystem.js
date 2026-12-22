@@ -2,34 +2,47 @@ import * as THREE from 'three';
 import { settingsManager } from './SettingsManager.js';
 
 const TRACER = 0xffe680;
+const MOST = 64;   // particles in one burst
+const HOLES = 35;  // bullet holes, the most the settings offer
+const _m = new THREE.Object3D();
+const _far = new THREE.Vector3(0, -50, 0);
+const _up = new THREE.Vector3(0, 1, 0);
 
+// Shooting must cost a slow PC nothing, so a shot creates no geometry and uploads almost
+// nothing: every burst draws the same buffer of random directions, moved and coloured in the
+// shader, every tracer is one unit line that gets scaled, and all bullet holes are one draw call.
 export class ParticleSystem {
   constructor(scene) {
     this.scene = scene;
     this.particles = [];
     this.bulletTracers = [];
-    this.bulletHoles = [];
+    this.free = { burst: [], tracer: [] }; // finished effects, used again. Never disposed: the shaders would go too
 
-    // Point size scale (drawing-buffer height / 2), shared by all particle materials
+    // Point size scale (drawing-buffer height / 2), shared by all bursts
     this.pointScale = { value: 450 };
 
-    // Particle motion runs in the vertex shader (start + v*t + gravity), so a burst
-    // uploads its buffers once and never again. Updating vertex buffers every frame
-    // stalled the GPU pipeline and cost ~75% of the frame rate while shooting.
-    const particleShader = {
+    const dirs = new Float32Array(MOST * 3), rnd = new Float32Array(MOST * 2), v = new THREE.Vector3();
+    for (let i = 0; i < MOST; i++) v.randomDirection().toArray(dirs, i * 3);
+    for (let i = 0; i < rnd.length; i++) rnd[i] = Math.random();
+    this.burstGeom = new THREE.BufferGeometry();
+    this.burstGeom.setAttribute('position', new THREE.BufferAttribute(dirs, 3));
+    this.burstGeom.setAttribute('rnd', new THREE.BufferAttribute(rnd, 2));
+    this.burstShader = {
       vertexShader: `
-        attribute vec3 velocity;
-        attribute vec3 tint;
-        uniform float uTime;
-        uniform float uSize;
-        uniform float uScale;
+        attribute vec2 rnd;
+        uniform float uTime, uSize, uScale, uSeed, uCount, uVary, uSpread;
+        uniform vec2 uSpeed;
+        uniform vec3 uNormal, uColor;
         varying vec3 vTint;
         void main() {
-          vec3 p = position + velocity * uTime + vec3(0.0, -4.9 * uTime * uTime, 0.0);
-          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vTint = clamp(uColor + (rnd.y - 0.5) * uVary, 0.0, 1.0);
+          if (float(gl_VertexID) >= uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+          float s = sin(uSeed), c = cos(uSeed); // turned, so no two bursts look the same
+          vec3 d = vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z);
+          vec3 velocity = (uNormal * 0.7 + d * uSpread) * (uSpeed.x + uSpeed.y * rnd.x);
+          vec4 mv = modelViewMatrix * vec4(velocity * uTime + vec3(0.0, -4.9 * uTime * uTime, 0.0), 1.0);
           gl_PointSize = uSize * uScale / -mv.z;
           gl_Position = projectionMatrix * mv;
-          vTint = tint;
         }`,
       fragmentShader: `
         uniform float uOpacity;
@@ -39,181 +52,139 @@ export class ParticleSystem {
           gl_FragColor = vec4(vTint, uOpacity);
         }`
     };
-    const makePoints = (size) => () => new THREE.ShaderMaterial({
-      ...particleShader,
-      uniforms: { uTime: { value: 0 }, uOpacity: { value: 1 }, uSize: { value: size }, uScale: this.pointScale },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
-    const tracerTemplate = new THREE.LineBasicMaterial({
-      color: TRACER,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending
-    });
+    this.lineGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 1, 1)]);
 
-    // Material pools. Never dispose these: when the last material using a shader
-    // is disposed, three.js deletes the WebGL program and the NEXT shot recompiles
-    // it (~200ms freeze). Recycling keeps the program alive forever.
-    this.makers = { spark: makePoints(0.10), explosion: makePoints(0.14), tracer: () => tracerTemplate.clone() };
-    this.pools = { spark: [], explosion: [], tracer: [] };
-
-    // Max Decal limits based on settings (high performance)
-    this.maxDecals = settingsManager.get('maxDecals') ?? 35;
-    this.holeGeom = new THREE.CircleGeometry(0.045, 12);
-    this.holeMat = new THREE.MeshBasicMaterial({
+    this.maxDecals = settingsManager.get('maxDecals') ?? HOLES;
+    this.holes = new THREE.InstancedMesh(new THREE.CircleGeometry(0.045, 12), new THREE.MeshBasicMaterial({
       color: 0x111111,
       polygonOffset: true,
       polygonOffsetFactor: -1.0,
       polygonOffsetUnits: -4.0,
       side: THREE.DoubleSide
-    });
+    }), HOLES);
+    this.holes.frustumCulled = false;
+    this.clearBulletHoles();
   }
 
-  acquire(kind) {
-    const mat = this.pools[kind].pop() || this.makers[kind]();
-    mat.userData.kind = kind;
-    return mat;
+  // Draws one of everything where nobody sees it. A shader is only built when it is first
+  // drawn, and again for every arena with other lights: without this the first shot froze.
+  warm() {
+    this.burst(_far, 0xffffff, 1, 0.1, 0.1, 0, _up, 1, 1, 1);
+    this.createTracer(_far, _up.clone().add(_far));
+    this.addHole(_far, _up);
   }
 
-  release(mat) {
-    this.pools[mat.userData.kind].push(mat);
+  makeBurst() {
+    const uniforms = {
+      uTime: { value: 0 }, uOpacity: { value: 1 }, uSize: { value: 0 }, uScale: this.pointScale, uSeed: { value: 0 }, uCount: { value: 0 },
+      uVary: { value: 0 }, uSpread: { value: 1 }, uSpeed: { value: new THREE.Vector2() }, uNormal: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color() }
+    };
+    return new THREE.Points(this.burstGeom, new THREE.ShaderMaterial({
+      ...this.burstShader, uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
   }
 
-  // Spawn a burst of `count` points; dirFn(out) fills each particle's velocity
-  spawnBurst(kind, pos, color, count, life, lightVar, dirFn) {
-    const density = settingsManager.get('particleDensity') || 'full';
-    if (density === 'off') return;
-    if (density === 'reduced') count = Math.round(count * 0.4);
+  makeTracer() {
+    return new THREE.Line(this.lineGeom, new THREE.LineBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending }));
+  }
 
-    const positions = new Float32Array(count * 3);
-    const velocities = new Float32Array(count * 3);
-    const tints = new Float32Array(count * 3);
-    const base = new THREE.Color(color);
-    const c = new THREE.Color();
-    const v = new THREE.Vector3();
-    for (let i = 0; i < count; i++) {
-      pos.toArray(positions, i * 3);
-      dirFn(v).toArray(velocities, i * 3);
-      c.copy(base).offsetHSL(0, 0, (Math.random() - 0.5) * lightVar).toArray(tints, i * 3);
-    }
+  show(kind, list, maxLife) {
+    const mesh = this.free[kind].pop() || (kind === 'burst' ? this.makeBurst() : this.makeTracer());
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    list.push({ mesh, life: 0, maxLife });
+    return mesh;
+  }
 
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geom.setAttribute('velocity', new THREE.BufferAttribute(velocities, 3));
-    geom.setAttribute('tint', new THREE.BufferAttribute(tints, 3));
-    const mat = this.acquire(kind);
-    mat.uniforms.uTime.value = 0;
-    mat.uniforms.uOpacity.value = 1;
-    const points = new THREE.Points(geom, mat);
-    points.frustumCulled = false; // positions move in the shader
-    this.scene.add(points);
-    this.particles.push({ mesh: points, life: 0, maxLife: life });
+  hide(kind, list, i) {
+    const { mesh } = list[i];
+    mesh.removeFromParent();
+    this.free[kind].push(mesh);
+    list.splice(i, 1);
+  }
+
+  burst(pos, color, count, size, life, vary, normal, spread, slowest, range) {
+    const mesh = this.show('burst', this.particles, life), u = mesh.material.uniforms;
+    mesh.position.copy(pos);
+    u.uTime.value = 0;
+    u.uOpacity.value = 1;
+    u.uSize.value = size;
+    u.uSeed.value = Math.random() * Math.PI * 2;
+    u.uCount.value = Math.min(count, MOST);
+    u.uVary.value = vary;
+    u.uSpread.value = spread;
+    u.uSpeed.value.set(slowest, range);
+    if (normal) u.uNormal.value.copy(normal); else u.uNormal.value.set(0, 0, 0);
+    u.uColor.value.set(color);
+  }
+
+  // How many particles the player wants to see
+  amount(count) {
+    const density = settingsManager.get('particleDensity');
+    return density === 'off' ? 0 : density === 'reduced' ? Math.round(count * 0.4) : count;
   }
 
   // Hit sparks on walls / tracking targets: sprayed out along the surface normal
   createHitSparks(pos, normal, color = 0x00f0ff, count = 18) {
-    const rand = new THREE.Vector3();
-    this.spawnBurst('spark', pos, color, count, 0.45, 0.2, (out) => {
-      const speed = 4 + Math.random() * 8;
-      rand.randomDirection().multiplyScalar(speed * 0.5);
-      return out.copy(normal).multiplyScalar(speed * 0.7).add(rand);
-    });
+    if ((count = this.amount(count))) this.burst(pos, color, count, 0.10, 0.45, 0.2, normal, 0.5, 4, 8);
   }
 
   // Target shatter explosion: uniform sphere burst
   createTargetExplosion(pos, color = 0x00ffff, count = 28) {
-    this.spawnBurst('explosion', pos, color, count, 0.55, 0.3, (out) =>
-      out.randomDirection().multiplyScalar(5 + Math.random() * 10));
+    if ((count = this.amount(count))) this.burst(pos, color, count, 0.14, 0.55, 0.3, null, 1, 5, 10);
   }
 
   // Bullet tracer line from muzzle to hit position
   createTracer(from, to, color) {
-    const geom = new THREE.BufferGeometry().setFromPoints([from, to]);
-    const mat = this.acquire('tracer');
-    mat.opacity = 0.95;
-    mat.color.set(color === 'rainbow' ? `hsl(${performance.now() / 4 % 360 | 0}, 100%, 65%)` : color || TRACER);
-    const line = new THREE.Line(geom, mat);
-    this.scene.add(line);
-
-    this.bulletTracers.push({
-      mesh: line,
-      life: 0,
-      maxLife: 0.08
-    });
+    const line = this.show('tracer', this.bulletTracers, 0.08);
+    line.position.copy(from);
+    line.scale.subVectors(to, from);
+    line.material.opacity = 0.95;
+    line.material.color.set(color === 'rainbow' ? `hsl(${performance.now() / 4 % 360 | 0}, 100%, 65%)` : color || TRACER);
   }
 
-  // Bullet hole decal on walls
+  // Bullet hole decal on walls: the oldest one makes room
   createBulletHole(pos, normal) {
-    if (!this.maxDecals) return;
-    const hole = new THREE.Mesh(this.holeGeom, this.holeMat);
-    hole.position.copy(pos).add(normal.clone().multiplyScalar(0.005));
-    hole.lookAt(pos.clone().add(normal));
-    this.scene.add(hole);
+    if (this.maxDecals) this.addHole(pos, normal);
+  }
 
-    this.bulletHoles.push({
-      mesh: hole,
-      created: performance.now()
-    });
-
-    // Optimization: Recycle and limit active decals for maximum frame rate
-    while (this.bulletHoles.length > this.maxDecals) {
-      this.scene.remove(this.bulletHoles.shift().mesh);
-    }
+  addHole(pos, normal) {
+    const most = Math.min(this.maxDecals || 1, HOLES), i = this.holeCount++ % most, { instanceMatrix } = this.holes;
+    _m.position.copy(pos).addScaledVector(normal, 0.005);
+    _m.lookAt(pos.x + normal.x, pos.y + normal.y, pos.z + normal.z);
+    _m.updateMatrix();
+    this.holes.setMatrixAt(i, _m.matrix);
+    instanceMatrix.addUpdateRange(i * 16, 16);
+    instanceMatrix.needsUpdate = true;
+    this.holes.count = Math.min(this.holeCount, most);
+    if (this.holes.parent !== this.scene) this.scene.add(this.holes);
   }
 
   update(delta) {
-    // Update Particles (just a clock + fade per burst; motion is in the shader)
+    // Just a clock and a fade per effect; the motion is in the shader
     for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+      const p = this.particles[i], u = p.mesh.material.uniforms;
       p.life += delta;
-      const u = p.mesh.material.uniforms;
       u.uTime.value = p.life;
       u.uOpacity.value = Math.max(0, 1 - p.life / p.maxLife);
-      if (p.life >= p.maxLife) {
-        this.scene.remove(p.mesh);
-        p.mesh.geometry.dispose();
-        this.release(p.mesh.material);
-        this.particles.splice(i, 1);
-      }
+      if (p.life >= p.maxLife) this.hide('burst', this.particles, i);
     }
-
-    // Update Tracers
     for (let i = this.bulletTracers.length - 1; i >= 0; i--) {
-      const tr = this.bulletTracers[i];
-      tr.life += delta;
-      const t = tr.life / tr.maxLife;
-      tr.mesh.material.opacity = Math.max(0, 1 - t);
-      if (t >= 1) {
-        this.scene.remove(tr.mesh);
-        tr.mesh.geometry.dispose();
-        this.release(tr.mesh.material);
-        this.bulletTracers.splice(i, 1);
-      }
+      const p = this.bulletTracers[i];
+      p.life += delta;
+      p.mesh.material.opacity = Math.max(0, 1 - p.life / p.maxLife);
+      if (p.life >= p.maxLife) this.hide('tracer', this.bulletTracers, i);
     }
   }
 
   clearAll() {
-    this.particles.forEach(p => {
-      this.scene.remove(p.mesh);
-      p.mesh.geometry.dispose();
-      this.release(p.mesh.material);
-    });
-    this.particles = [];
-
-    this.bulletTracers.forEach(tr => {
-      this.scene.remove(tr.mesh);
-      tr.mesh.geometry.dispose();
-      this.release(tr.mesh.material);
-    });
-    this.bulletTracers = [];
-
+    while (this.particles.length) this.hide('burst', this.particles, 0);
+    while (this.bulletTracers.length) this.hide('tracer', this.bulletTracers, 0);
     this.clearBulletHoles();
   }
 
   clearBulletHoles() {
-    this.bulletHoles.forEach(h => this.scene.remove(h.mesh));
-    this.bulletHoles = [];
+    this.holeCount = this.holes.count = 0;
+    this.holes.removeFromParent();
   }
 }

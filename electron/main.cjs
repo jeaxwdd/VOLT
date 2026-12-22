@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, shell, ipcMain, screen } = require('electron');
 const path = require('path');
 const os = require('os');
+const gpu = require('./gpu.cjs');
 const fs = require('fs');
 const { randomUUID, randomInt } = require('crypto');
 const discord = require('./discord.cjs');
@@ -17,6 +18,7 @@ app.commandLine.appendSwitch('disable-frame-rate-limit');
 app.commandLine.appendSwitch('disable-gpu-vsync');
 // Laptops with two graphics cards: use the fast one
 app.commandLine.appendSwitch('force_high_performance_gpu');
+if (app.isPackaged) gpu.preferFastCard();
 // Old cards and drivers: Chromium would refuse to use them and draw on the processor instead
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 // No usable card at all: draw on the processor rather than showing a black window
@@ -81,6 +83,8 @@ ipcMain.handle('displayHz', (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   return win ? screen.getDisplayMatching(win.getBounds()).displayFrequency : 0;
 });
+
+ipcMain.handle('cards', gpu.cards);
 
 ipcMain.on('presence', (_e, p) => discord.setPresence(p || {}));
 

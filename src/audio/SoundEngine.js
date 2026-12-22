@@ -1,6 +1,7 @@
 // Procedural Web Audio synthesizer: no audio files, zero loading time.
 // Every gunshot is built from four layers: a sharp transient crack, a filtered
-// noise body, a low "thump" sweep and a short room reverb tail.
+// noise body, a low "thump" sweep and a short room reverb tail. It is mixed once per gun
+// when the game starts; a shot then only plays the finished sound.
 
 // crack/body: filter cutoff (Hz); body/thump/tail: decay (s); gain: layer level
 const GUN_SOUNDS = {
@@ -50,19 +51,18 @@ class SoundEngine {
     const data = this.noiseBuffer.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 
-    // Small-room reverb from a generated stereo impulse response
-    this.reverb = ctx.createConvolver();
+    // Small-room reverb: a generated stereo impulse response
     const irLen = Math.floor(ctx.sampleRate * 1.1);
-    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    this.room = ctx.createBuffer(2, irLen, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
+      const d = this.room.getChannelData(ch);
       for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 3.2);
     }
-    this.reverb.buffer = ir;
-    this.reverb.connect(this.sfxGain);
 
     this.distortion = this.makeDistortionCurve(12);
     this.updateVolumes();
+    this.shots = {};
+    for (const [gun, p] of Object.entries(GUN_SOUNDS)) this.mixGunshot(p).then(sound => { this.shots[gun] = sound; });
   }
 
   ensureContext() {
@@ -135,37 +135,50 @@ class SoundEngine {
 
   // ---------- weapons ----------
 
+  // The whole shot as one finished stereo sound
+  mixGunshot(p) {
+    const rate = this.ctx.sampleRate;
+    const ctx = new OfflineAudioContext(2, Math.ceil(rate * (Math.max(p.bodyDur, p.thumpDur) + 1.15)), rate);
+    const mix = Object.assign(Object.create(this), { ctx }); // same building blocks, other output
+
+    // Dry to the output, wet through the reverb
+    const bus = ctx.createGain(), send = ctx.createGain(), reverb = ctx.createConvolver();
+    bus.gain.value = p.gain;
+    send.gain.value = p.tail;
+    reverb.buffer = this.room;
+    bus.connect(ctx.destination);
+    bus.connect(send).connect(reverb).connect(ctx.destination);
+
+    // 1. Transient crack (supersonic snap / suppressor pop)
+    mix.noise(0, p.suppressed ? 0.025 : 0.04, { type: 'highpass', freq: p.crack, gain: p.suppressed ? 0.5 : 1.1, dest: bus });
+    // 2. Body (muzzle blast)
+    mix.noise(0, p.bodyDur, { type: p.suppressed ? 'bandpass' : 'lowpass', freq: p.body, freqEnd: 150, q: p.suppressed ? 1.4 : 0.7, gain: 0.9, dest: bus });
+    // 3. Low thump (chest punch)
+    mix.tone(0, p.thumpDur, { f0: p.thump[0], f1: p.thump[1], gain: p.suppressed ? 0.45 : 0.85, dest: bus, drive: !p.suppressed });
+    // 4. Mechanical action click
+    mix.tone(0.012, 0.03, { type: 'square', f0: 2400, f1: 1200, gain: 0.06, dest: bus });
+    return ctx.startRendering();
+  }
+
   // volume / pan are for other players' shots online
   playGunshot(gunType = 'ak47', volume = 1, pan = 0) {
     this.ensureContext();
-    const p = GUN_SOUNDS[gunType] || GUN_SOUNDS.ak47;
-    const ctx = this.ctx;
-    const t = ctx.currentTime;
-    const v = 1 + (Math.random() - 0.5) * 0.08; // per-shot pitch variance
-
-    // Per-shot bus: dry to sfx, wet to reverb
-    const bus = ctx.createGain();
-    bus.gain.value = p.gain * volume;
+    const gun = GUN_SOUNDS[gunType] ? gunType : 'ak47', ctx = this.ctx;
+    if (!this.shots[gun]) return; // still being mixed: only in the first moment after the start
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = this.shots[gun];
+    src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.08; // per-shot pitch variance
+    g.gain.value = volume;
+    let out = src.connect(g);
     if (pan) {
       const side = ctx.createStereoPanner();
       side.pan.value = pan;
-      bus.connect(side).connect(this.sfxGain);
-    } else bus.connect(this.sfxGain);
-    const send = ctx.createGain();
-    send.gain.value = p.tail;
-    bus.connect(send);
-    send.connect(this.reverb);
+      out = out.connect(side);
+    }
+    out.connect(this.sfxGain);
+    src.start();
 
-    // 1. Transient crack (supersonic snap / suppressor pop)
-    this.noise(t, p.suppressed ? 0.025 : 0.04, { type: 'highpass', freq: p.crack * v, gain: p.suppressed ? 0.5 : 1.1, dest: bus });
-    // 2. Body (muzzle blast)
-    this.noise(t, p.bodyDur, { type: p.suppressed ? 'bandpass' : 'lowpass', freq: p.body * v, freqEnd: 150, q: p.suppressed ? 1.4 : 0.7, gain: 0.9, dest: bus });
-    // 3. Low thump (chest punch)
-    this.tone(t, p.thumpDur, { f0: p.thump[0] * v, f1: p.thump[1], gain: p.suppressed ? 0.45 : 0.85, dest: bus, drive: !p.suppressed });
-    // 4. Mechanical action click
-    this.tone(t + 0.012, 0.03, { type: 'square', f0: 2400 * v, f1: 1200, gain: 0.06, dest: bus });
-
-    if (p.bolt && volume === 1) this.playBolt(t + 0.55);
+    if (GUN_SOUNDS[gun].bolt && volume === 1) this.playBolt(ctx.currentTime + 0.55);
   }
 
   playBolt(t = this.ctx.currentTime) {
