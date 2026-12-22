@@ -22,6 +22,7 @@ import { ACHIEVEMENTS, DAILY_BONUS, dailyOf, finishRun, open as openTasks } from
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
 import { gameKey, keyed, onKeys } from './core/keys.js';
 import { setupKeysPage } from './ui/KeysPage.js';
+import { setupLyricsPage } from './ui/LyricsPage.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
 import { MODES as ONLINE_MODES, KNIFE_REACH } from '../shared/maps.mjs';
 import { version } from '../package.json';
@@ -810,6 +811,7 @@ class AimGameApp {
 
     // Action Buttons
     setupKeysPage(document.getElementById('keys-page'));
+    setupLyricsPage(document.getElementById('lyrics-page'));
     onKeys(() => this.showKeys());
     onLanguage(() => this.showKeys());
     this.showKeys();

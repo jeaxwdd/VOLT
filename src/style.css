@@ -799,6 +799,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .pick-skins i { width: 10px; height: 10px; border-radius: 50%; }
 /* Settings > Keys */
 #keys-page .settings-card { animation: none; }
+.lyrics-preview { width: 100%; border-radius: 8px; display: block; margin-bottom: 14px; }
 .keys-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .keys-head .helper-text { color: var(--muted); font-size: 13px; }
 .keys-head button:disabled, .key-back:disabled { opacity: 0.3; pointer-events: none; }
@@ -811,4 +812,4 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .key-set.waiting kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .key-back { width: 30px; height: 30px; border-radius: 6px; font-size: 16px; color: var(--muted); }
 .key-back:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-#settings-nav { grid-template-columns: repeat(5, 1fr); max-width: 760px; }
+#settings-nav { grid-template-columns: repeat(6, 1fr); max-width: 900px; }

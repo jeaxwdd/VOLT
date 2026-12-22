@@ -8,6 +8,7 @@ const fs = require('fs');
 const { randomUUID, randomInt } = require('crypto');
 const discord = require('./discord.cjs');
 const update = require('./update.cjs');
+require('./music.cjs'); // the song Spotify plays, for the lyrics on the parkour courses
 
 // The game was called AimLabs Pro until v2.9.0: keep using that folder, it holds the player's settings, records and coins
 const before = path.join(app.getPath('appData'), 'AimLabs Pro');

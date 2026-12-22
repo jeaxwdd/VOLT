@@ -220,6 +220,7 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | **G** | Choose your weapons and knife |
 | **V** | Inspect the weapon |
 | **X** | Parkour: hide or show the knife |
+| **L** | Parkour: lyrics of the song you hear in Spotify, on or off |
 | **R** | Reload |
 | **C** | Infinite ammo on / off (drills) |
 | **M** | Mute / unmute |
@@ -267,6 +268,7 @@ shared/                     movement, maps, modes and the Free Room, used by bot
 electron/main.cjs           desktop wrapper (window, FPS switches, room hosting)
 src/online/p2p.js           room codes: direct connections between players
 electron/update.cjs         automatic updates from jeaxtech.org
+electron/music.cjs          the song Spotify plays, for the lyrics
 electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 electron/gpu.cjs            asks Windows for the fast graphics card
 ```
@@ -284,6 +286,7 @@ electron/gpu.cjs            asks Windows for the fast graphics card
 - **Change every key** on the new Keys page in the settings, and reset one key or all of them.
 - **Prizes for the fastest on parkour:** coins for a course record, for beating your own best time and for the first three in a race.
 - **Send coins to a friend** on the "Richest players" board in the casino.
+- **Song lyrics in the sky:** play a song in Spotify, press **L** on a parkour course, and the line being sung floats around you in the colors of the cover. Size, place, colors and timing are in the settings. The words come from [LRCLIB](https://lrclib.net); only the name of the song is sent there, and only while this is on.
 - **You hear where people are:** footsteps, shots and knives get quieter with distance and come from the right side. Walking with Shift is silent.
 - **The horse race no longer slows the game down.**
 - **Less delay online:** other players are shown closer to where they are right now, and positions wait at most 8 ms in a full room.

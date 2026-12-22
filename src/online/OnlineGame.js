@@ -2,6 +2,7 @@
 // Nothing you do waits for the network: movement, aim, shots and hitmarkers are
 // instant and the server only confirms health and score.
 import * as THREE from 'three';
+import { SkyLyrics, listenToMusic, lyricsSettings, setLyrics } from './lyrics.js';
 import { MODES, MAPS, courseMap, PUSH, canPush, pushSpot, KNIFE_REACH } from '../../shared/maps.mjs';
 import { LOBBY, SIDES, zoneOf, inStart, spotIn } from '../../shared/freeroom.mjs';
 import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../../shared/physics.mjs';
@@ -79,6 +80,8 @@ class OnlineGame {
     this.gates = new Gates(this);
     this.arcade = new Arcade(this);
     this.world.more = [...this.casino.boards, ...this.arcade.boards];
+    this.lyrics = new SkyLyrics(app.renderer, this.world.scene, app.camera);
+    listenToMusic(true);
     this.fresh = true;              // something was never drawn yet, see World.preload
     this.remotes = new Map();       // id -> { rig, buf, offset, jitter }
     this.keys = new Set();
@@ -150,6 +153,8 @@ class OnlineGame {
     this.casino.dispose();
     this.arcade.dispose();
     this.gates.dispose();
+    this.lyrics.dispose();
+    listenToMusic(false);
     this.world.dispose();
   }
 
@@ -620,6 +625,12 @@ class OnlineGame {
       this.hud.feed(tr(hidden ? 'Knife put away' : 'Knife in your hand'));
       return true;
     }
+    if (e.code === 'KeyL' && this.course) {
+      const on = !lyricsSettings().on;
+      setLyrics({ on });
+      this.hud.feed(tr(!window.desktop?.music ? 'Song lyrics need the Windows app' : on ? 'Song lyrics on: play a song in Spotify' : 'Song lyrics off'));
+      return true;
+    }
     if (e.code === 'KeyC') return true; // no infinite-ammo switch online
     const vote = { Digit1: 'again', Digit2: 'next', Digit3: 'lobby' }[e.code];
     if (vote && this.room.phase === 'end') { this.send({ t: 'end', id: vote }); soundManager.playUIClick(); return true; }
@@ -707,6 +718,9 @@ class OnlineGame {
     app.particleSystem.update(delta);
     app.updateCameraRotation();
     if (this.free) { this.arcade.chase(app.camera); this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
+    // Two checkpoints ahead: a direction that does not jump around with every turn
+    const way = running && this.course?.checkpoints; // gone when this very frame took you off the course
+    this.lyrics.update(now, delta, app.camera, app.cameraYaw, way ? way[Math.min(this.cp + 1, way.length - 1)] : null);
     this.hud.update(now, waiting);
     if (this.fresh && (this.boardsAt || !this.free)) { this.fresh = false; this.world.preload(app.renderer, app.camera); }
   }

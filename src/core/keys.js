@@ -6,7 +6,7 @@ export const KEY_GROUPS = {
   Moving: { KeyW: 'Forward', KeyS: 'Backward', KeyA: 'Left', KeyD: 'Right', Space: 'Jump', ShiftLeft: 'Walk quietly' },
   Weapons: { Digit1: 'Main gun', Digit2: 'Pistol', Digit3: 'Knife', KeyQ: 'Last weapon', KeyR: 'Reload the gun', KeyG: 'Choose weapons', KeyV: 'Inspect knife', KeyX: 'Hide the knife on courses' },
   Room: { KeyE: 'Press buttons, push, join in', KeyF: 'Watch others', KeyB: 'Back to the hall', KeyT: 'Restart the course', Tab: 'Player list', Enter: 'Chat' },
-  Other: { KeyM: 'Sound on or off', KeyC: 'Infinite ammo in drills' }
+  Other: { KeyM: 'Sound on or off', KeyC: 'Infinite ammo in drills', KeyL: 'Song lyrics on courses' }
 };
 const ALL = new Set(Object.values(KEY_GROUPS).flatMap(Object.keys));
 const listeners = [];

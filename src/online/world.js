@@ -534,6 +534,8 @@ export class World {
   }
 
   dispose() {
+    this.mat.map.dispose(); this.marker.geometry.dispose(); this.sphere.dispose();
+    this.pointer.root.traverse(o => o.geometry?.dispose());
     this.drop([...this.meshes, ...this.casinoMeshes, ...this.arcadeMeshes]);
     for (const side of SIDES) this.drop(this.lanes[side]?.meshes);
     for (const s of this.screens) { s.shot.dispose(); s.mesh.geometry.dispose(); }
