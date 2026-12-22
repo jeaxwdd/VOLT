@@ -7,6 +7,9 @@ import { MODES, MAPS, SIZES, BOTS, SKILLS, LEVELS, mapsFor } from '../../shared/
 import { LOBBY, HALL, SIDES, BOOTHS, DRILLS, COURSES, ACCENT, DOOR_Z, PLANTS, laneMap, targetX } from '../../shared/freeroom.mjs';
 import { Board, Pointer } from './boards.js';
 import { t } from '../core/i18n.js';
+import { ITEMS } from '../../shared/casino.mjs';
+import { HATS } from './hats.js';
+import { OUTFITS, FACES as MASKS, BACKS } from './clothes.js';
 
 const FONT = "Bahnschrift, 'Segoe UI', sans-serif";
 // Face light: +x, -x, +y, -y, +z, -z
@@ -49,7 +52,7 @@ function boxesGeometry(boxes) {
   return g;
 }
 
-function canvasTexture(w, h, draw) {
+export function canvasTexture(w, h, draw) {
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   draw(cv.getContext('2d'), w, h);
@@ -101,6 +104,9 @@ const SHAPES = {
   thigh: () => [[limb([0, -0.01, 0], [0, -0.41, 0], 0.088, 0.068), PANTS], [at(cube(0.05, 0.13, 0.1), 0.085, -0.17, 0), VEST]],
   shin: () => [[limb([0, 0, 0], [0, -0.36, 0.01], 0.068, 0.054), PANTS], [at(cube(0.1, 0.12, 0.05), 0, -0.01, -0.06), VEST],
     [at(new THREE.CylinderGeometry(0.062, 0.068, 0.16, 10), 0, -0.36, 0.01), BOOT], [at(cube(0.11, 0.09, 0.25), 0, -0.435, -0.045), BOOT]],
+  hands: () => [-1, 1].flatMap(k => [ // without a gun, in the casino
+    [limb([0.225 * k, 0.02, 0], [0.285 * k, -0.26, 0.02], 0.068, 0.055), 0xffffff, true], [limb([0.285 * k, -0.26, 0.02], [0.27 * k, -0.5, -0.07], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).scale(0.8, 1.3, 1).translate(0.268 * k, -0.56, -0.09), GLOVE]
+  ]),
   arms: () => [
     [limb([0.225, 0.02, 0], [0.3, -0.21, -0.08], 0.068, 0.055), 0xffffff, true], [limb([0.3, -0.21, -0.08], [0.12, -0.14, -0.27], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).translate(0.1, -0.13, -0.29), GLOVE],
     [limb([-0.225, 0.02, 0], [-0.2, -0.2, -0.24], 0.068, 0.055), 0xffffff, true], [limb([-0.2, -0.2, -0.24], [0.02, -0.11, -0.53], 0.053, 0.043), 0xd0d0d0, true], [new THREE.SphereGeometry(0.052, 9, 7).translate(0.05, -0.105, -0.55), GLOVE],
@@ -113,24 +119,40 @@ const SHAPES = {
 const _d = new THREE.Vector3(), _f = new THREE.Vector3();
 const LIGHT = new THREE.Vector3(0.35, 0.85, -0.4).normalize();
 const shaped = {}; // part + colour -> finished geometry, shared by everyone who wears it
-function shape(part, color) {
-  return shaped[part + color] ??= (() => {
-    const c = new THREE.Color(), tint = new THREE.Color(color), n = new THREE.Vector3();
-    const g = mergeGeometries(SHAPES[part]().map(([geo, hex, tinted]) => {
+const GUN_PARTS = new Set([STEEL, 0x3a3d43]);
+// Parts with the light painted on: [geometry, colour, takes the player's colour?, glows?]
+export function bake(parts, color = '#ffffff', swap) {
+  const c = new THREE.Color(), tint = new THREE.Color(color), n = new THREE.Vector3();
+  return mergeGeometries(parts.map(([geo, hex, tinted, glows]) => {
+      if (!geo.index) geo.setIndex([...Array(geo.attributes.position.count).keys()]);
       c.setHex(hex);
-      if (tinted) c.multiply(tint);
+      if (!swap?.(c, hex) && tinted) c.multiply(tint);
       const normal = geo.attributes.normal, out = new Float32Array(normal.count * 3);
       for (let i = 0; i < normal.count; i++) {
-        const l = 0.42 + 0.29 * (1 + n.fromBufferAttribute(normal, i).dot(LIGHT));
+        const l = glows ? 1 : 0.42 + 0.29 * (1 + n.fromBufferAttribute(normal, i).dot(LIGHT));
         out.set([c.r * l, c.g * l, c.b * l], i * 3);
       }
       geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
       geo.deleteAttribute('uv');
       geo.deleteAttribute('normal');
       return geo;
-    }));
-    return g;
-  })();
+  }));
+}
+const EXTRA = { hat: HATS, face: MASKS, back: BACKS }, POUCH = 0x282b31, PACK = 0xb4b4b4, PACK2 = 0x8c8c8c;
+function shape(part, color, wear = {}) {
+  const skin = part === 'arms' ? wear.skin || '' : '', glove = part === 'arms' || part === 'hands' ? wear.glove || '' : '';
+  if (EXTRA[part]) return shaped[part + wear[part]] ??= bake(EXTRA[part][wear[part]]());
+  const o = part === 'head' ? null : OUTFITS[wear.outfit], back = part === 'body' && wear.back;
+  return shaped[part + color + skin + glove + (o ? wear.outfit : '') + (back ? '+' : '')] ??= bake([
+    ...SHAPES[part]().filter(([, hex]) => !(o && hex === POUCH) && !(back && (hex === PACK || hex === PACK2))), // something else hangs on the back
+    ...(o && part === 'body' ? o.more() : [])
+  ], color, (c, hex) => {
+    const cloth = o && (hex === 0xffffff ? (part === 'body' ? o.top : o.sleeve) : hex === 0xd0d0d0 ? o.sleeve : hex === VEST ? (part === 'body' ? o.vest : o.pants) : hex === PANTS ? o.pants : hex === BOOT ? o.boot : undefined);
+    if (cloth !== undefined && cloth !== null) { c.setHex(cloth); return true; }
+    if (skin && GUN_PARTS.has(hex)) c.set(ITEMS[skin].c).multiplyScalar(hex === STEEL ? 0.8 : 1.05);
+    if (glove && hex === GLOVE) c.set(ITEMS[glove].c);
+    return false;
+  });
 }
 const BODY_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
 
@@ -148,6 +170,7 @@ export class Rig {
     };
     this.body = mesh('body', this.root, 0, 0);
     this.head = mesh('head', this.body, 0, 1.5);
+    this.extra = { hat: mesh('hat', this.head, 0, 0), face: mesh('face', this.head, 0, 0), back: mesh('back', this.body, 0, 0) };
     this.gun = mesh('arms', this.body, 0, 1.37);
     this.hips = new THREE.Group(); // legs turn towards where the player runs
     this.root.add(this.hips);
@@ -165,12 +188,19 @@ export class Rig {
     scene.add(this.root);
   }
 
-  setLook(name, color) {
+  setLook(name, color, wear = {}) {
+    const look = color + JSON.stringify(wear);
+    if (this.look !== look) {
+      this.look = look;
+      this.wear = wear;
+      for (const k in this.extra) this.extra[k].visible = !!wear[k];
+      this.label.position.y = wear.hat ? 2.35 : 2.15;
+      for (const [part, m] of this.parts) if (!EXTRA[part] || wear[part]) m.geometry = shape(part === 'arms' && this.unarmed ? 'hands' : part, color, wear);
+    }
     const key = name + color;
     if (this.key === key) return;
     this.key = key;
     this.color = color;
-    for (const [part, m] of this.parts) m.geometry = shape(part, color);
     this.label.material.map?.dispose();
     this.label.material.map = canvasTexture(256, 64, (g) => {
       g.font = `600 34px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -180,6 +210,12 @@ export class Rig {
     this.label.material.needsUpdate = true;
   }
 
+  disarm(on) {
+    if (this.unarmed === on) return;
+    this.unarmed = on;
+    this.gun.geometry = shape(on ? 'hands' : 'arms', this.color, this.wear);
+  }
+
   pose(x, y, z, yaw, pitch, delta) {
     const dx = x - this.last.x, dz = z - this.last.z, dy = y - this.last.y;
     this.last.set(x, y, z);
@@ -187,7 +223,7 @@ export class Rig {
     this.root.rotation.y = yaw;
     this.head.rotation.x = pitch * 0.7;
     this.kick *= Math.exp(-delta * 16);
-    this.gun.rotation.x = pitch * 0.9 + this.kick;
+    this.gun.rotation.x = this.unarmed ? 0 : pitch * 0.9 + this.kick;
     this.gun.position.z = this.kick * 0.8;
     // Legs follow the distance covered, so steps match the speed; in the air they tuck
     const dist = Math.hypot(dx, dz), speed = delta > 0 ? dist / delta : 0;
@@ -239,12 +275,12 @@ const skyTexture = () => canvasTexture(2048, 1024, (g, W, H) => {
 });
 
 // Soft light on floor and walls: one mesh of glowing patches. [x, y, z, width, depth, colour, strength, wall?]
-function lightPools() {
-  const list = [
+const lightPools = () => pools([
     [0, 0.02, 0, 30, 36, 0xffe6c4, 0.2], [0, 0.021, 21, 44, 12, ACCENT.south, 0.22],
     ...SIDES.flatMap(side => { const s = side === 'west' ? -1 : 1, c = ACCENT[side]; return [[s * 19, 0.022, DOOR_Z, 11, 8, c, 0.26], [s * 21, 0.021, -8.5, 7, 38, c, 0.16], [s * 24, 0.03, DOOR_Z, 5, 4, c, 0.12], [s * 20, 0.023, 17.2, 7, 13, 0xffe6c4, 0.16]]; }),
     ...BOOTHS.flatMap(x => [[x, 0.022, -22, 8, 7, ACCENT.north, 0.24], [x, 0.022, -28, 11, 9, 0xffe6c4, 0.3], [x, 0.022, -42, 11, 16, 0xffd9b0, 0.22], [x, 3.1, -49.45, 11, 6, 0xffc79a, 0.32, true]])
-  ];
+]);
+export function pools(list) {
   const g = mergeGeometries(list.map(([x, y, z, w, d, c, k, wall]) => {
     const q = new THREE.PlaneGeometry(w, d), col = new THREE.Color(c).multiplyScalar(k);
     if (!wall) q.rotateX(-Math.PI / 2);
@@ -317,6 +353,8 @@ export class World {
     this.map = null;
     this.solid = [];  // what stops players
     this.walls = [];  // what stops bullets and eyes
+    this.hall = new THREE.Group(); // boards and screens of the hall
+    this.scene.add(this.hall);
     this.lanes = {};  // side -> { map, meshes }
     this.scene.fog = new THREE.Fog(0x6b557c, 1e8, 1e9); // only the Free Room uses it
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(460, 48, 24), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false }));
@@ -336,6 +374,7 @@ export class World {
     this.sphere = new THREE.SphereGeometry(1, 20, 14);
     this.targetMat = new THREE.MeshLambertMaterial({ color: 0xff6a3d, emissive: 0x401505 });
     this.targets = new Map();
+    this.more = []; // boards of the casino
     this.buildBoards();
 
     // a live picture of whoever runs, on the sign of that course
@@ -346,7 +385,7 @@ export class World {
       mesh.position.set(b.x + (side === 'west' ? 0.03 : -0.03), b.y, b.z);
       mesh.rotation.y = b.rot;
       mesh.visible = false;
-      this.scene.add(mesh);
+      this.hall.add(mesh);
       return { side, shot, mesh, at: 0 };
     });
   }
@@ -390,7 +429,9 @@ export class World {
     this.map = map;
     const free = map === LOBBY;
     this.drop(this.meshes);
+    this.drop(this.casinoMeshes);
     this.meshes = this.add(map.draw || map.boxes);
+    this.casinoMeshes = free ? this.add(map.casino) : [];
     for (const side of SIDES) if (!free) { this.drop(this.lanes[side]?.meshes); delete this.lanes[side]; }
     this.scene.background.setHex(map.sky);
     Object.assign(this.scene.fog, free ? { near: 70, far: 480 } : { near: 1e8, far: 1e9 });
@@ -403,6 +444,12 @@ export class World {
     if (!free) for (const b of this.boards) b.show(null);
   }
 
+  // The hall is not drawn from deep inside the casino
+  showHall(on) {
+    this.hallOn = on;
+    for (const o of [...this.meshes, ...this.lobbyOnly, ...SIDES.flatMap(s => this.lanes[s]?.meshes || []), this.hall]) o.visible = on;
+  }
+
   // The courses behind the two windows. True when one was rebuilt
   setLanes(lanes) {
     const changed = SIDES.filter(side => {
@@ -410,6 +457,7 @@ export class World {
       if (this.lanes[side]?.map === map) return false;
       this.drop(this.lanes[side]?.meshes);
       this.lanes[side] = { map, meshes: this.add(map.boxes) };
+      for (const m of this.lanes[side].meshes) m.visible = this.hallOn !== false;
       return true;
     });
     if (changed.length) {
@@ -452,7 +500,7 @@ export class World {
   }
 
   dispose() {
-    this.drop(this.meshes);
+    this.drop([...this.meshes, ...this.casinoMeshes]);
     for (const side of SIDES) this.drop(this.lanes[side]?.meshes);
     for (const s of this.screens) { s.shot.dispose(); s.mesh.geometry.dispose(); }
     for (const b of this.boards) { b.tex.dispose(); b.mesh.geometry.dispose(); }
@@ -461,7 +509,7 @@ export class World {
 
   // ---------- boards ----------
   buildBoards() {
-    const s = this.scene, board = (...a) => new Board(s, ...a), { x: X, z: Z } = HALL;
+    const s = this.hall, board = (...a) => new Board(s, ...a), { x: X, z: Z } = HALL;
     this.stage = board(0, 5.15, Z - 0.1, 37.8, 8.6, 'n');
     // big signs above the windows, and where you choose: next to the door, in front of you
     this.laneSigns = { west: board(-X + 0.06, 8.05, -7.6, 31, 4.5, 'e', 60), east: board(X - 0.06, 8.05, -7.6, 31, 4.5, 'w', 60) };
@@ -477,7 +525,7 @@ export class World {
   // Nearest board in this direction
   pick(o, d, max) {
     let best = null;
-    for (const b of this.boards) { const h = b.pick(o, d); if (h && h.t < max) { max = h.t; best = h; } }
+    for (const b of [...this.boards, ...this.more]) { const h = b.pick(o, d); if (h && h.t < max) { max = h.t; best = h; } }
     return best;
   }
 

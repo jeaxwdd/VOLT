@@ -6,9 +6,11 @@
 // server would need position history and line-of-sight checks.
 import { LOBBY, SIDES, DRILLS, AIM_TIME, BOOTHS, laneMap, newTarget, zoneOf, boothOf, inStart } from '../shared/freeroom.mjs';
 import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor } from '../shared/maps.mjs';
+import { PAY } from '../shared/casino.mjs';
+import { Casino } from './casino.mjs';
 import { BOT_NAMES, BOT_GUNS } from './bots.mjs';
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 // Bad connections must not be an advantage: whoever is cut off keeps no moves or hits from that time
 const LATE_MS = 350, CUT_MS = 700, GONE_MS = 8000;
 const MAX_FIGHTERS = 14;
@@ -61,6 +63,7 @@ export class Room {
     this.result = null;
     this.teamScore = null;
     this.dirty = false;
+    this.casino = new Casino(this);
   }
 
   now() { return Date.now(); }
@@ -93,7 +96,7 @@ export class Room {
       lanes: this.lanes, aimBest: this.aimBest, booths: this.booths.map(({ endsAt, ...b }) => ({ ...b, left: endsAt ? Math.max(0, endsAt - this.now()) : 0 })),
       players: this.list().map(p => ({
         id: p.id, name: p.name, color: p.color, team: p.team, hp: p.hp, alive: p.alive, spec: p.spec, k: p.k, d: p.d, score: p.score,
-        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag
+        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag, coins: p.coins, wear: p.wear, zone: p.zone
       }))
     };
   }
@@ -114,10 +117,12 @@ export class Room {
     if (this.humans().length >= this.max) return fail('The room is full.');
     const p = this.add(ws, text(m.name, 16) || 'Player', { isCreator });
     if (isCreator || !this.host) this.host = p.id;
+    this.casino.join(p, m.wallet);
     this.send(p, { t: 'welcome', id: p.id });
     this.flush(true); // the newcomer loads the right map before spawning
     this.enter(p);
     if (this.targets.size) this.send(p, { t: 'targets', add: [...this.targets.values()] });
+    this.casino.welcome(p);
     this.notice('{0} joined', p.name);
     this.afterVote();
     return p;
@@ -147,7 +152,9 @@ export class Room {
   }
 
   leave(p) {
-    if (!this.players.delete(p.id)) return;
+    if (!this.players.has(p.id)) return;
+    if (!p.bot) this.casino.leave(p);
+    this.players.delete(p.id);
     this.stopAim(this.booths.findIndex(b => b.by === p.id));
     const left = this.humans();
     if (this.host === p.id) this.host = (left.find(q => q.isCreator) || left[0])?.id || 0;
@@ -202,6 +209,7 @@ export class Room {
     const s = spots[Math.max(0, i) % spots.length];
     p.pos = [s[0], s[1], s[2]];
     p.poseAt = this.now();
+    if (p.zone === 'casino') this.casino.leaveZone(p);
     p.zone = 'hall';
     p.yaw = s[3];
     if (p.bot) p.gun = BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
@@ -386,6 +394,10 @@ export class Room {
       title = '{0} wins';
     }
     this.result = { title, name, why, order: order.map(p => p.id) };
+    if (this.def.pvp) for (const p of this.active()) { // paid for the whole match, more for the winners
+      const won = this.teamScore ? lost && p.team !== lost : title === '{0} wins' && p === order[0];
+      this.casino.give(p, PAY.match + (won ? PAY.win : 0), 'Match');
+    }
     // Versus: winners stay, losers go to the back of the line if somebody is waiting
     if (this.def.versus && this.humans().some(p => p.spec && p.side !== WATCH)) {
       for (const p of this.humans()) if (p.team === lost) { this.players.delete(p.id); this.players.set(p.id, p); }
@@ -445,6 +457,7 @@ export class Room {
     this.all({ t: 'kill', id: v.id, by: by?.id || 0, w });
     if (by) {
       by.k++;
+      this.casino.give(by, PAY.kill, 'Kill');
       if (this.mode !== 'koth') by.score++;
       if (this.teamScore && !this.def.versus) this.teamScore[by.team - 1]++;
       if (this.mode === 'gungame' && by.score < this.def.limit) this.send(by, { t: 'gun', gun: this.gunFor(by) });
@@ -484,12 +497,14 @@ export class Room {
     if (Math.hypot(p.pos[0] - c.x, p.pos[2] - c.z) > 6 || Math.abs(p.pos[1] - c.y) > 4) return;
     p.cp++;
     this.dirty = true;
-    if (p.cp < course.cps.length) return;
+    if (p.cp < course.cps.length) return this.casino.give(p, PAY.checkpoint, '');
     const ms = now - p.start, first = !this.list().some(q => q.ft);
     if (!p.ft || ms < p.ft) p.ft = ms;
     const rec = this.records[course.key];
     if (!rec || ms < rec.ms) this.records[course.key] = { name: p.name, ms };
     this.all({ t: 'finish', id: p.id, ms, map: course.key });
+    const [id, level] = course.key.split('/');
+    this.casino.give(p, (MAPS[id].path.length - 1) * PAY.jump[level], 'Course finished');
     if (course.free || this.mode !== 'parkour') return;
     if (first) this.endsAt = Math.min(this.endsAt, now + 60000);
     if (this.list().every(q => q.ft)) this.endsAt = Math.min(this.endsAt, now + 10000);
@@ -502,6 +517,7 @@ export class Room {
     if (zone !== p.zone) {
       const b = boothOf(p.zone);
       if (b >= 0 && this.booths[b].by === p.id) this.stopAim(b);
+      if (p.zone === 'casino') this.casino.leaveZone(p);
       Object.assign(p, { zone, cp: 0, ft: 0, start: 0 });
       this.dirty = true;
     }
@@ -566,6 +582,7 @@ export class Room {
       if (best) this.aimBest[key] = { name: p.name, score: b.score };
       b.last = { name: p.name, score: b.score, hit: b.shots ? Math.min(100, Math.round(b.hits / b.shots * 100)) : 0 };
       this.send(p, { t: 'aimdone', ...b.last, best });
+      this.casino.give(p, Math.min(PAY.aim, b.score), 'Aim round');
     }
     Object.assign(b, { by: 0, endsAt: 0 });
     this.dirty = true;
@@ -677,6 +694,7 @@ export class Room {
         }
         return this.afterVote();
       }
+      case 'cas': return this.casino.message(p, m);
       case 'lane': return this.setLane(p, m);
       case 'booth': return this.setBooth(p, m);
       case 'aim': return this.startAim(p, m.i);
@@ -751,6 +769,7 @@ export class Room {
         this.boothTarget(t.b);
       }
     }
+    this.casino.tick();
     if (now - (this.sentAt || 0) > 3000) this.dirty = true; // refreshes pings
     if (this.phase === 'live') {
       if (this.roundAt && now >= this.roundAt) this.startRound();

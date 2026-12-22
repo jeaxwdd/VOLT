@@ -2,9 +2,18 @@
 // however many buttons are on it. Sizes and places on a board are in metres.
 import * as THREE from 'three';
 
-const FONT = "Bahnschrift, 'Segoe UI', sans-serif";
+export const FONT = "Bahnschrift, 'Segoe UI', sans-serif";
 // Direction a board faces -> rotation, and which way is "right" for somebody reading it
 const FACE = { s: [0, 1, 0], n: [Math.PI, -1, 0], e: [Math.PI / 2, 0, -1], w: [-Math.PI / 2, 0, 1] };
+
+// Colours go to the screen as painted. Marked as sRGB, every upload took the slow road through
+// the driver and a moving screen made the game stutter (20 ms frames instead of 5)
+const boardMaterial = (map) => {
+  const m = new THREE.MeshBasicMaterial({ map, transparent: true, fog: false });
+  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <colorspace_fragment>', ''); };
+  m.customProgramCacheKey = () => 'board';
+  return m;
+};
 
 export class Board {
   constructor(scene, x, y, z, w, h, face, scale = 80) {
@@ -13,9 +22,8 @@ export class Board {
     this.cv = document.createElement('canvas');
     this.cv.width = Math.round(w * scale); this.cv.height = Math.round(h * scale);
     this.tex = new THREE.CanvasTexture(this.cv);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
     this.tex.anisotropy = 8;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, fog: false }));
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), boardMaterial(this.tex));
     this.mesh.position.set(x, y, z);
     this.mesh.rotation.y = this.rot;
     this.mesh.visible = false;
@@ -33,10 +41,10 @@ export class Board {
     const g = this.cv.getContext('2d'), s = this.scale;
     g.setTransform(s, 0, 0, s, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
-    g.beginPath(); g.roundRect(0.02, 0.02, this.w - 0.04, this.h - 0.04, 0.22);
-    g.fillStyle = 'rgba(15,18,24,0.96)'; g.fill();
+    g.beginPath(); g.roundRect(0.02, 0.02, this.w - 0.04, this.h - 0.04, Math.min(0.22, this.h * 0.12));
+    g.fillStyle = this.dark ? 'rgba(26,15,21,0.97)' : 'rgba(15,18,24,0.96)'; g.fill();
     g.lineWidth = 0.035; g.strokeStyle = o.accent + '66'; g.stroke();
-    for (const i of o.items) (i.text !== undefined ? this.write : this.button).call(this, g, i, i.accent || o.accent);
+    for (const i of o.items) if (i.art) { g.save(); i.art(g); g.restore(); } else (i.text !== undefined ? this.write : this.button).call(this, g, i, i.accent || o.accent);
     this.tex.needsUpdate = true;
   }
 
@@ -65,14 +73,14 @@ export class Board {
     g.fillText(line.trim(), x, y);
   }
 
-  // { x, y, w, h, title, sub, on, off, fill, ink, center, votes, action }
+  // { x, y, w, h, title, sub, on, off, fill, ink, center, votes, bet, action }
   button(g, i, accent) {
-    g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, 0.13);
+    g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, Math.min(0.13, i.h * 0.28));
     const shade = g.createLinearGradient(0, i.y, 0, i.y + i.h);
     shade.addColorStop(0, i.fill || (i.on ? accent + '55' : '#2b313c')); shade.addColorStop(1, i.fill || (i.on ? accent + '2e' : '#222731'));
     g.fillStyle = shade; g.fill();
-    if (i.on) { g.lineWidth = 0.055; g.strokeStyle = accent; g.stroke(); } else if (!i.fill) { g.lineWidth = 0.02; g.strokeStyle = '#3a414e'; g.stroke(); }
-    const pad = 0.2, x = i.center ? i.x + i.w / 2 : i.x + pad, votes = i.votes?.length || 0, room = i.w - pad * 2 - (votes && !i.center ? 0.2 + votes * 0.16 : 0) - (i.note ? 0.45 : 0);
+    if (i.on) { g.lineWidth = Math.min(0.055, i.h * 0.1); g.strokeStyle = accent; g.stroke(); } else if (!i.fill) { g.lineWidth = 0.02; g.strokeStyle = '#3a414e'; g.stroke(); }
+    const pad = Math.min(0.2, i.w * 0.1), x = i.center ? i.x + i.w / 2 : i.x + pad, votes = i.votes?.length || 0, room = i.w - pad * 2 - (votes && !i.center ? 0.2 + votes * 0.16 : 0) - (i.note ? 0.45 : 0);
     g.textAlign = i.center ? 'center' : 'left';
     g.textBaseline = 'middle';
     g.fillStyle = i.off ? '#6a7180' : i.ink || '#ffffff';
@@ -83,6 +91,13 @@ export class Board {
       g.fillStyle = i.off ? '#5b6270' : i.ink || '#aab1bf';
       this.fit(g, i.sub, 500, Math.min(0.3, i.h * 0.24), i.w - pad * 2);
       g.fillText(i.sub, x, i.y + i.h * 0.73);
+    }
+    if (i.bet) { // chips lying on it
+      const h = Math.min(0.26, i.h * 0.42);
+      g.font = `700 ${h * 0.72}px ${FONT}`;
+      const w = Math.max(h, g.measureText(i.bet).width + h * 0.6), bx = i.x + i.w - w - 0.03, by = i.y + i.h - h - 0.03;
+      g.beginPath(); g.roundRect(bx, by, w, h, h / 2); g.fillStyle = '#ffd35c'; g.fill(); g.lineWidth = 0.015; g.strokeStyle = '#5a3a08'; g.stroke();
+      g.fillStyle = '#2a1a04'; g.textAlign = 'center'; g.fillText(i.bet, bx + w / 2, by + h * 0.54);
     }
     (i.votes || []).forEach((c, k) => { g.fillStyle = c; g.beginPath(); g.arc(i.x + i.w - 0.2 - k * 0.2, i.y + 0.2, 0.075, 0, 7); g.fill(); });
   }

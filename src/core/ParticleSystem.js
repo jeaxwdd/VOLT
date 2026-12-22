@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { settingsManager } from './SettingsManager.js';
 
+const TRACER = 0xffe680;
+
 export class ParticleSystem {
   constructor(scene) {
     this.scene = scene;
@@ -45,7 +47,7 @@ export class ParticleSystem {
       blending: THREE.AdditiveBlending
     });
     const tracerTemplate = new THREE.LineBasicMaterial({
-      color: 0xffe680,
+      color: TRACER,
       transparent: true,
       opacity: 0.95,
       blending: THREE.AdditiveBlending
@@ -127,10 +129,11 @@ export class ParticleSystem {
   }
 
   // Bullet tracer line from muzzle to hit position
-  createTracer(from, to) {
+  createTracer(from, to, color) {
     const geom = new THREE.BufferGeometry().setFromPoints([from, to]);
     const mat = this.acquire('tracer');
     mat.opacity = 0.95;
+    mat.color.set(color === 'rainbow' ? `hsl(${performance.now() / 4 % 360 | 0}, 100%, 65%)` : color || TRACER);
     const line = new THREE.Line(geom, mat);
     this.scene.add(line);
 

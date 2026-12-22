@@ -5,6 +5,7 @@ import { SIDES, DRILLS, COURSES, BOOTHS, boothOf } from '../../shared/freeroom.m
 import { WEAPON_DEFINITIONS } from '../weapons/WeaponDefinitions.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { t } from '../core/i18n.js';
+import { coins } from '../core/wallet.js';
 
 const $ = (id) => document.getElementById(id);
 // Names and chat come from other people: always textContent, never innerHTML
@@ -20,6 +21,7 @@ export class OnlineHud {
       <div class="oh-top"><span class="oh-mode"></span><span class="oh-time"></span><span class="oh-goal"></span></div>
       <div class="oh-fighters"></div>
       <div class="oh-net"></div>
+      <div class="oh-coins"><b></b><span></span></div>
       <div class="oh-feed"></div>
       <div class="oh-big"><b></b><span></span></div>
       <div class="oh-dir"></div>
@@ -32,7 +34,7 @@ export class OnlineHud {
     const q = (c) => this.root.querySelector(c);
     Object.assign(this, {
       modeEl: q('.oh-mode'), timeEl: q('.oh-time'), fightersEl: q('.oh-fighters'), goalEl: q('.oh-goal'), net: q('.oh-net'), feedEl: q('.oh-feed'), bigEl: q('.oh-big'),
-      dir: q('.oh-dir'), hurtEl: q('.oh-hurt'), log: q('.oh-log'), input: q('input'), hpEl: q('.oh-hp'), help: q('.oh-help'), board: q('.oh-board')
+      dir: q('.oh-dir'), hurtEl: q('.oh-hurt'), log: q('.oh-log'), input: q('input'), hpEl: q('.oh-hp'), help: q('.oh-help'), coinsEl: q('.oh-coins'), board: q('.oh-board')
     });
     this.lastDraw = 0;
     this.input.addEventListener('keydown', (e) => {
@@ -44,6 +46,15 @@ export class OnlineHud {
   }
 
   remove() { this.root.remove(); }
+
+  money(n, d = 0, why = '') {
+    const [now, change] = this.coinsEl.children;
+    now.textContent = coins(n);
+    if (!(d > 0)) return;
+    change.textContent = `+${coins(d)}${why ? `  ${t(why)}` : ''}`;
+    change.getAnimations().forEach(a => a.cancel());
+    change.animate([{ opacity: 1, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none', offset: 0.15 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], 2600);
+  }
 
   // ---------- small messages ----------
   addLine(box, node, max, ms) {
@@ -159,6 +170,7 @@ export class OnlineHud {
   // What somebody is doing in the Free Room
   place(zone, short = false) {
     const r = this.game.room, b = r.booths[boothOf(zone)], l = r.lanes[zone];
+    if (zone === 'casino') return t('Casino');
     if (l) return `${t(MAPS[l.map].name)}, ${t(LEVELS[l.level].name)}`;
     if (b) return short ? t('Aim {0}', boothOf(zone) + 1) : `${t(DRILLS[b.drill].name)}, ${t(LEVELS[b.level].name)}`;
     return t('Hall');
@@ -175,6 +187,7 @@ export class OnlineHud {
     this.goalEl.textContent = this.goal();
     this.help.textContent = t(room ? (g.follow ? 'F next player   E join in   Mouse look around'
       : SIDES.includes(g.zone) ? 'T restart   B back to the hall   F watch others   Enter chat   Tab players'
+        : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone !== 'hall' ? 'B back to the hall   F watch others   1-9 weapon   Enter chat   Tab players'
           : 'WASD move   Space jump   Shoot or press E on a board   F watch others   Enter chat   Tab players   Esc menu')
       : g.watching ? (g.spec ? 'WASD walk around   F or click: follow a fighter, then back to the glass' : 'F or click: next player   Mouse: look around')
@@ -199,12 +212,13 @@ export class OnlineHud {
     const list = [...r.players].sort((a, b) => order ? (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99
       : race ? (a.ft || 1e12) - (b.ft || 1e12) || b.cp - a.cp : b.score - a.score);
     const table = el('table', 'profile-table'), head = el('tr');
-    for (const h of ['Player', free ? 'Place' : race ? 'Time' : 'Score', ...(!free && MODES[r.mode].pvp ? ['Kills', 'Deaths'] : []), 'Ping']) head.append(el('th', '', t(h)));
+    for (const h of ['Player', ...(free ? ['Coins'] : []), free ? 'Place' : race ? 'Time' : 'Score', ...(!free && MODES[r.mode].pvp ? ['Kills', 'Deaths'] : []), 'Ping']) head.append(el('th', '', t(h)));
     table.append(head);
     for (const p of list) {
       const tr = el('tr', p.id === g.id ? 'me' : ''), name = el('td', '', p.name + (p.id === r.host ? `  ${t('(host)')}` : ''));
       name.style.color = g.color(p);
-      tr.append(name, el('td', '', free ? this.place(g.zoneOf(p.id)) : race ? (p.ft ? t('{0} s', secs(p.ft)) : t('checkpoint {0}', p.cp)) : String(p.score)));
+      if (free) tr.append(name, el('td', '', coins(p.coins || 0)));
+      tr.append(...(free ? [] : [name]), el('td', '', free ? this.place(g.zoneOf(p.id)) : race ? (p.ft ? t('{0} s', secs(p.ft)) : t('checkpoint {0}', p.cp)) : String(p.score)));
       if (!free && MODES[r.mode].pvp) tr.append(el('td', '', String(p.k)), el('td', '', String(p.d)));
       tr.append(el('td', '', p.bot ? '' : p.lag ? t('no connection') : p.spec ? t('watching') : `${p.ping} ms`));
       table.append(tr);
@@ -228,7 +242,7 @@ export class OnlineHud {
     const g = this.game, r = g.room, box = $('online-menu');
     if (!r) return;
     // Rebuild only on a real change, so a click is never lost to a redraw
-    const key = JSON.stringify({ ...r, left: 0, booths: 0, aimBest: 0, records: 0, players: r.players.map(p => ({ ...p, hp: 0, ping: 0, lag: false })) }); // a redraw would close an open dropdown
+    const key = JSON.stringify({ ...r, left: 0, booths: 0, aimBest: 0, records: 0, players: r.players.map(p => ({ ...p, hp: 0, ping: 0, lag: false, coins: 0, zone: 0 })) }); // a redraw would close an open dropdown
     if (key === this.menuKey) return;
     this.menuKey = key;
     box.replaceChildren();
@@ -251,7 +265,7 @@ export class OnlineHud {
     const lobby = r.phase === 'lobby' || r.phase === 'starting', can = r.pick === 'vote' || g.isHost;
     if (lobby) {
       const go = (label, zone) => { const b = el('button', 'btn-chip', label); b.type = 'button'; b.onclick = () => { soundManager.playUIClick(); g.goTo(zone); g.app.resumeGame(); }; return b; };
-      section(t('Go to'), [go(t('Hall'), 'hall'), ...SIDES.map(s => go(this.place(s), s)), ...BOOTHS.map((_, i) => go(t('Aim {0}', i + 1), 'aim' + i))]);
+      section(t('Go to'), [go(t('Hall'), 'hall'), go(t('Casino'), 'casino'), ...SIDES.map(s => go(this.place(s), s)), ...BOOTHS.map((_, i) => go(t('Aim {0}', i + 1), 'aim' + i))]);
       const lanes = el('div', 'om-picks lanes');
       for (const side of SIDES) for (const [kind, list, title] of [['map', COURSES.map(id => [id, MAPS[id].name]), side === 'west' ? 'Parkour on the left' : 'Parkour on the right'], ['level', Object.entries(LEVELS).map(([id, l]) => [id, l.name]), 'Difficulty']]) {
         const label = el('label', '', t(title)), sel = el('select');

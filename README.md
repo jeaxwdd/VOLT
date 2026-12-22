@@ -62,8 +62,24 @@ The game opens on the **Free Room**: one big hall where everybody does what they
 | **Left and right** | A whole parkour course behind the glass on each side. Choose one of 18 courses and **Easy, Medium or Hard** on the board next to the door, then walk through. While somebody runs, the sign above the window shows them live. |
 | **Front** | Four aim ranges behind glass, each with six drills and three difficulties. 45 seconds a round. |
 | **Back** | The stage. Only the host can choose a mode and map there and start a match for everybody (or let everybody vote). |
+| **Behind the stage** | Two golden gates lead to the **casino**. |
 
 Press **F** to watch the others and **E** to join whoever you are watching. **Esc** has a button to go straight to any place.
+
+### The casino
+
+<img src="docs/casino.jpg" alt="Players dressed up in the casino" width="100%" />
+
+**Play money only.** Coins are earned by playing (kills, matches, courses, aim rounds, drills). They cannot be bought and are worth nothing outside the game.
+
+- **Tables and machines:** roulette, blackjack (pays 3 to 2, no splitting), baccarat, dice, heads or tails against another player, six slot machines, crash, horse racing, a lucky wheel, plinko and mines. Everybody sees the same wheel, cards and horses.
+- **Fair odds:** the host's PC draws every result after the bets are closed. Most bets give back 94 to 98 % over time; a tie in baccarat only 86 %.
+- **Shop and cases:** 141 things to wear: hats, masks and glasses, clothes, capes and wings, weapon skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
+- **Broke?** The cashier gives you 300 coins when you have less than 100.
+
+Pick a chip, look at a button and click or press **E**. Coins and things are saved on your PC and come along into every room.
+
+<img src="docs/casino-shop.jpg" alt="The shop" width="100%" />
 
 1. One player presses **Enter the Free Room** in the Windows app. **Esc** and the start page show the **room code**, e.g. `K7F3QX`.
 2. Friends type the code under **Join a room**. That is all: no extra program, no account, everyone from their own home.
@@ -202,7 +218,7 @@ npm run dev        # live dev server on http://localhost:3000
 npm run build      # single-file build -> dist/index.html
 npm run app        # run the desktop (Electron) version
 npm run dist:exe   # portable exe and installer -> release/
-npm test           # sensitivity, map and server checks
+npm test           # sensitivity, map, server and casino checks
 npm run server     # room without the game window (port 27900)
 ```
 
@@ -228,6 +244,12 @@ electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 ```
 
 ## 📝 What's new
+
+**v2.8**
+- **Casino** behind the Free Room with eleven games, coins you earn by playing, a shop and cases.
+- **141 things to wear:** hats, masks, clothes, wings, weapon skins, gloves and bullet trails.
+- **Smoother:** moving screens no longer cause stutter, and only the hall you are in is drawn.
+- Everybody in a room needs v2.8.
 
 **v2.7**
 - **Free Room**: parkour, aim training and matches in one hall. You see each other through the glass, can watch anybody and join in at any time. It is the new start page.

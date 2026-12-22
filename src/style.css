@@ -721,3 +721,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 #gpu-warning { color: var(--bad); }
 
 .om-picks.lanes { grid-template-columns: repeat(4, 1fr); }
+
+.oh-coins { left: 20px; bottom: 24px; display: flex; align-items: center; gap: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+.oh-coins b { padding: 8px 16px 8px 40px; font-size: 20px; font-variant-numeric: tabular-nums; border-radius: 20px; border: 1px solid rgba(240, 194, 74, 0.35); background: radial-gradient(circle at 21px 50%, #fff0b8 0 4px, #f0c24a 4.5px 10px, transparent 10.5px), rgba(12, 12, 14, 0.78); }
+.oh-coins span { font-size: 17px; color: #ffd76a; opacity: 0; }
+.oh-hp:not(.hidden) ~ .oh-coins, .oh-coins:has(~ .oh-hp:not(.hidden)) { display: none; }

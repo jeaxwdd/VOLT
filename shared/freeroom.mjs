@@ -1,9 +1,10 @@
 // The Free Room: one big hall where everybody does what they like, in sight of the others.
 //   west and east   a whole parkour course behind a wall of glass
 //   north           four aim ranges behind glass
-//   south           the stage where the host starts matches
+//   south           the stage where the host starts matches; left and right of it the gates to the casino
 // Box extras: deco = only drawn, glow = full brightness, barrier = stops players, not bullets or eyes.
 import { box, courseMap, mapsFor } from './maps.mjs';
+import { CASINO, CASINO_SPOTS, GATE_X } from './casino.mjs';
 
 export const HALL = { x: 22, z: 24, h: 11 };
 export const DOOR_Z = 9;        // both course doors
@@ -42,10 +43,10 @@ export const targetX = (t, seconds) => t.x + (t.move ? Math.sin(t.turn + seconds
 
 // ---------- where is somebody? ----------
 export const zoneOf = (x, z) => x < -WALL - 0.1 ? 'west' : x > WALL + 0.1 ? 'east'
-  : z < -HALL.z - 0.6 ? 'aim' + Math.max(0, Math.min(3, Math.floor((x + 22) / 11))) : 'hall';
+  : z > HALL.z + 0.6 ? 'casino' : z < -HALL.z - 0.6 ? 'aim' + Math.max(0, Math.min(3, Math.floor((x + 22) / 11))) : 'hall';
 export const boothOf = (zone) => zone.startsWith('aim') ? +zone[3] : -1;
 export const inStart = (lane, x, y, z) => Math.abs(x) < lane.edge && z > lane.z0 && z < lane.z1 && y > -1 && y < 2;
-export const spotIn = (zone, lanes) => SIDES.includes(zone) ? lanes[zone].start : zone === 'hall' ? [0, 0, 6, 0] : [BOOTHS[boothOf(zone)], 0, -28, 0];
+export const spotIn = (zone, lanes) => SIDES.includes(zone) ? lanes[zone].start : zone === 'hall' ? [0, 0, 6, 0] : zone === 'casino' ? CASINO_SPOTS[0] : [BOOTHS[boothOf(zone)], 0, -28, 0];
 
 // ---------- a course next to the hall ----------
 // Turned so that it runs along the window first and never through the building
@@ -150,7 +151,12 @@ const all = [
   box(0, -2.2, -12.5, 2 * X - 3, 1.2, 72, 0x333945), box(0, -4.6, -12.5, 34, 2.4, 58, 0x2a303b), box(0, -8.6, -12.5, 22, 4, 40, 0x222732), box(0, -14, -12.5, 10, 5.4, 20, 0x1b2029),
   ...sideWall(-1), ...sideWall(1), ...ranges,
   box(0, TOP, -Z - 0.25, 2 * X + 1, H - TOP, 0.5, SLATE), deco(0, TOP + 0.02, -Z - 0.25, 2 * X, 0.07, 0.6, ACCENT.north),
-  box(0, 0, Z + 0.25, 2 * X + 1, H, 0.5, SLATE),
+  // south wall with the two gates
+  box(0, 0, Z + 0.25, 38.2, H, 0.5, SLATE), box(0, 3.6, Z + 0.25, 2 * X + 1, H - 3.6, 0.5, SLATE),
+  ...[-1, 1].flatMap(s => [
+    box(s * 21.75, 0, Z + 0.25, 1.5, 3.6, 0.5, SLATE), deco(s * GATE_X, 3.52, Z + 0.25, 1.9, 0.08, 0.62, 0xffc23d),
+    ...[-0.95, 0.95].map(k => deco(s * GATE_X + k, 0, Z + 0.25, 0.1, 3.6, 0.62, 0xffc23d)), ...[-0.95, 0.95].map(k => deco(s * GATE_X + k, 0.405, 21.5, 0.06, 0.01, 5, 0xffc23d))
+  ]),
   // roof with a large skylight
   ...[-1, 1].flatMap(s => [box(s * 16.5, H, 0, 12, 0.5, 2 * Z + 1, CEIL), box(0, H, s * 20.25, 21, 0.5, 8.5, CEIL)]),
   pane(0, H + 0.1, 0, 21, 0.12, 32), ...[-12, -6, 0, 6, 12].map(z => box(0, H - 0.25, z, 21, 0.4, 0.22, STEEL)), box(0, H - 0.25, 0, 0.22, 0.4, 32, STEEL),
@@ -158,7 +164,7 @@ const all = [
   ...[-1, 1].flatMap(sx => [-1, 1].map(sz => box(sx * (X - 0.5), 0, sz * (Z - 0.5), 1, H, 1, 0x4a5361))),
   // stage
   box(0, 0, 21, 38, 0.4, 6, 0x343a46), box(0, 0, 17.7, 38, 0.2, 0.6, 0x3f4653), deco(0, 0.36, 17.97, 38, 0.05, 0.05, ACCENT.south), deco(0, 0.16, 17.37, 38, 0.05, 0.05, ACCENT.south),
-  deco(0, 0.7, Z - 0.03, 38.6, 9, 0.08, DARK, false),
+  deco(0, 0.7, Z - 0.03, 38, 9, 0.08, DARK, false),
   // coloured paths from the middle to everything
   ...[-1, 1].flatMap(s => [-1, 1].map(k => deco(s * 13.6, 0.004, DOOR_Z + k * 1.5, 16.8, 0.008, 0.07, s < 0 ? ACCENT.west : ACCENT.east))),
   ...BOOTHS.flatMap(x => [-1, 1].map(k => deco(x + k * 1.2, 0.004, -20.5, 0.07, 0.008, 7, ACCENT.north))),
@@ -169,7 +175,8 @@ const all = [
 export const LOBBY = {
   id: 'lobby', name: 'Free Room', modes: [], sky: 0x1b1f33, killY: -30,
   draw: all.filter(b => !b.barrier),
-  boxes: all.filter(b => !b.deco),
+  casino: CASINO.filter(b => !b.hidden),
+  boxes: [...all, ...CASINO].filter(b => !b.deco),
   spawns: [3, 6].flatMap(z => [0, -2.2, 2.2, -4.4, 4.4, -6.6].map(x => [x, 0, z, 0]))
 };
 export const COURSES = mapsFor('parkour').map(m => m.id);

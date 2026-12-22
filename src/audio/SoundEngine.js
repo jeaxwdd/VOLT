@@ -244,6 +244,19 @@ class SoundEngine {
     });
   }
 
+  // Casino: chip, card, tick, reel, win, big, lose
+  playCasino(what, volume = 1) {
+    this.ensureContext();
+    const t = this.ctx.currentTime, v = volume;
+    if (what === 'chip') for (const d of [0, 0.05]) { this.tone(t + d, 0.06, { type: 'triangle', f0: 3200 + d * 9000, f1: 2300, gain: 0.16 * v }); this.noise(t + d, 0.03, { type: 'highpass', freq: 4000, gain: 0.14 * v }); }
+    else if (what === 'card') this.noise(t, 0.09, { type: 'bandpass', freq: 2600, freqEnd: 900, q: 0.8, gain: 0.5 * v });
+    else if (what === 'tick') this.tone(t, 0.025, { type: 'square', f0: 1900, f1: 1300, gain: 0.05 * v });
+    else if (what === 'reel') { this.tone(t, 0.09, { type: 'triangle', f0: 190, f1: 110, gain: 0.4 * v }); this.noise(t, 0.05, { freq: 1500, gain: 0.35 * v }); }
+    else if (what === 'boom') { this.noise(t, 0.5, { freq: 900, freqEnd: 90, gain: 0.8 * v }); this.tone(t, 0.4, { f0: 120, f1: 35, gain: 0.5 * v }); }
+    else if (what === 'lose') [392, 330, 262].forEach((f, i) => this.tone(t + i * 0.11, 0.2, { type: 'triangle', f0: f, gain: 0.14 * v }));
+    else (what === 'big' ? [523, 659, 784, 1047, 1319, 1568, 2093] : [784, 1047, 1319]).forEach((f, i) => { this.tone(t + i * 0.08, 0.32, { type: 'triangle', f0: f, gain: 0.24 * v }); this.tone(t + i * 0.08, 0.2, { f0: f * 2, gain: 0.08 * v }); });
+  }
+
   playUIClick() {
     this.ensureContext();
     this.tone(this.ctx.currentTime, 0.05, { f0: 1200, gain: 0.12, dest: this.uiGain });

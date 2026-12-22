@@ -8,16 +8,19 @@ import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../
 import { settingsManager } from '../core/SettingsManager.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { World, Rig } from './world.js';
+import { Casino } from './casino.js';
+import { ITEMS, CZ } from '../../shared/casino.mjs';
+import { wallet, saveWallet, worn } from '../core/wallet.js';
 import { OnlineHud } from './OnlineHud.js';
 import { PeerSocket, isCode } from './p2p.js';
 import { t as tr } from '../core/i18n.js'; // `t` is a distance or a time in here
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 export const DEFAULT_PORT = 27900;
 const SEND_MS = 1000 / 60;
 const CUT_MS = 800, GONE_MS = 10000; // no word from the room: stand still, then give up
 const TEAM_COLORS = ['', '#f2645a', '#5a9bf2'];
-const MODE_NAMES = new Set(Object.values(MODES).map(m => m.name));
+const MODE_NAMES = new Set([...Object.values(MODES), ...Object.values(ITEMS)].map(m => m.name)); // names a notice may contain
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 
@@ -38,7 +41,7 @@ export function connect(app, { address, name, pass = '', key = '' }) {
     const ws = code ? new PeerSocket(address) : new WebSocket(url);
     let game = null;
     const timer = setTimeout(() => { reject(new Error('No answer. Is the room still open?')); ws.close(); }, code ? 32000 : 7000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, pass, key }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, pass, key, wallet: wallet() }));
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
@@ -68,6 +71,8 @@ class OnlineGame {
     this.id = id;
     this.room = null;
     this.world = new World();
+    this.casino = new Casino(this);
+    this.world.more = this.casino.boards;
     this.hud = new OnlineHud(this);
     this.remotes = new Map();       // id -> { rig, buf, offset, jitter }
     this.keys = new Set();
@@ -135,6 +140,7 @@ class OnlineGame {
     this.hud.remove();
     this.app.exitOnline(why);
     this.remotes.forEach(r => r.rig.remove());
+    this.casino.dispose();
     this.world.dispose();
   }
 
@@ -189,6 +195,14 @@ class OnlineGame {
         this.hud.big(tr('{0} hits', m.score), tr('{0}% accuracy', m.hit) + (m.best ? `  ·  ${tr('New record')}` : ''), 3500);
         soundManager.playGameOver();
         return;
+      case 'wallet': // `due` is money that already belongs to me but is still spinning
+        saveWallet({ coins: m.coins + m.due, own: m.own, wear: m.wear });
+        this.purse = m.coins;
+        this.hud.money(m.coins, m.d, m.why);
+        if (m.d > 0 && m.why) soundManager.playCasino(m.d >= 2000 ? 'big' : 'win', 0.8);
+        this.casino.refresh();
+        return;
+      case 'cas': return this.casino.receive(m);
       case 'pong': this.ping = Math.round(now - m.c); return;
       case 'chat': { const p = this.player(m.id); if (p) this.hud.chat(p.name, this.color(p), m.text); return; }
       case 'notice': return this.hud.feed(tr(m.text, ...(m.args || []).map(a => MODE_NAMES.has(a) ? tr(a) : a)));
@@ -225,12 +239,15 @@ class OnlineGame {
       if (p.id === this.id) continue;
       let r = this.remotes.get(p.id);
       if (!r) this.remotes.set(p.id, r = { rig: new Rig(this.world.scene, p.name, p.color), buf: [], offset: Infinity, jitter: 0 });
-      r.rig.setLook(p.name, this.color(p));
+      r.rig.setLook(p.name, this.color(p), this.mode.versus ? { ...p.wear, outfit: '', back: '' } : p.wear); // teams must stay easy to tell apart
+      r.wear = p.wear;
       r.show = p.alive || p.spec; // spectators stand behind the glass
       const pvp = m.phase === 'live' && this.mode.pvp;
       r.rig.label.visible = !pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team); // enemy names would give away positions
     }
+    if (!this.free) this.casino.hide();
     if (this.free) {
+      this.casino.draw(['rich']);
       const changed = this.world.setLanes(m.lanes);
       if (changed.includes(this.zone)) { this.goTo(this.zone); this.hud.big(tr(this.course.name), tr('New course'), 1800); }
       this.drawBoards(now);
@@ -340,6 +357,15 @@ class OnlineGame {
   trigger() {
     this.freshTrigger = true;
     if (this.watching) this.nextFollow();
+    if (this.zone === 'casino' && !this.app.isPaused) this.press(); // no guns in here, a click presses the button
+  }
+
+  // The button under the crosshair
+  press(item = this.aimed?.item) {
+    if (!item || this.follow) return;
+    if (this.world.more.includes(this.aimed?.board)) return this.casino.press(item.action);
+    this.send(item.action);
+    soundManager.playUIClick();
   }
 
   // ---------- watching ----------
@@ -374,8 +400,16 @@ class OnlineGame {
     this.drawBoards(performance.now());
   }
 
+  // Only what is close can stop me: 128 steps a second over a few boxes instead of all of them
+  nearBoxes() {
+    const b = this.body, all = this.world.solid, n = this.near ??= {};
+    if (n.all !== all || Math.abs(b.x - n.x) > 2 || Math.abs(b.z - n.z) > 2) Object.assign(n, { all, x: b.x, z: b.z, list: all.filter(k => k.x1 > b.x - 5 && k.x0 < b.x + 5 && k.z1 > b.z - 5 && k.z0 < b.z + 5) });
+    return n.list;
+  }
+
   // The boards show who is where and how much time is left
   drawBoards(now) {
+    if (this.free && this.world.hallOn === false) return; // nobody sees them from the casino
     this.boardsAt = now;
     this.world.updateBoards(this.room, this.id, (zone) => this.room.players.filter(p => !p.bot && this.zoneOf(p.id) === zone).map(p => p.name), now - this.roomAt);
   }
@@ -414,7 +448,7 @@ class OnlineGame {
     if (button) { best = button.t; hit = { panel: button.item }; }
 
     const end = _b.copy(d).multiplyScalar(best).add(o).clone();
-    if (settingsManager.get('bulletTracers')) ps.createTracer(muzzle, end);
+    if (settingsManager.get('bulletTracers')) ps.createTracer(muzzle, end, worn('trail')?.c);
     this.send({ t: 'shoot', e: [r3(end.x), r3(end.y), r3(end.z)], w: this.app.weaponController.currentWeaponId });
 
     if (hit?.r) {
@@ -451,7 +485,7 @@ class OnlineGame {
     const from = new THREE.Vector3(rig.last.x - Math.sin(yaw) * 0.7, rig.last.y + 1.3, rig.last.z - Math.cos(yaw) * 0.7);
     const to = new THREE.Vector3(...m.e);
     rig.kick = 0.07;
-    ps.createTracer(from, to);
+    ps.createTracer(from, to, ITEMS[r.wear?.trail]?.c);
     // Not right in front of your eyes: sparks there would cover the screen
     if (to.distanceTo(this.app.camera.position) > 2) ps.createHitSparks(to, _n.copy(from).sub(to).normalize(), 0xffaa44, 6);
     // Quieter with distance, panned to the side it comes from
@@ -475,7 +509,7 @@ class OnlineGame {
       if (e.code === 'KeyF') { this.nextFollow(); return true; }
       if (e.code === 'KeyE') {
         if (this.follow) this.goTo(this.zoneOf(this.follow)); // join whoever you are watching
-        else if (this.aimed?.item) { this.send(this.aimed.item.action); soundManager.playUIClick(); }
+        else this.press();
         return true;
       }
       if (e.code === 'KeyB') { this.goTo('hall'); return true; }
@@ -502,7 +536,7 @@ class OnlineGame {
       else this.hud.big('', '', 0);
     }
     const waiting = now < this.freezeUntil, frozen = waiting || cut;
-    const parkour = this.free ? SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
+    const parkour = this.free ? this.zone === 'casino' || SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
     wc.disabled = !this.alive || frozen || parkour || !act;
     wc.fairRecoil = this.pvp;
     // Fights reward stopping before you shoot. The AWP is only accurate through the scope.
@@ -531,7 +565,7 @@ class OnlineGame {
         const b = this.body;
         this.prev.x = b.x; this.prev.y = b.y; this.prev.z = b.z;
         const grounded = b.ground;
-        stepPlayer(b, input, this.world.solid);
+        stepPlayer(b, input, this.nearBoxes());
         if (input.pressed) input.pressed = false;
         if (grounded && b.ground && b.y > this.prev.y) { this.stepUp += b.y - this.prev.y; this.prev.y = b.y; }
         this.acc -= TICK;
@@ -546,7 +580,8 @@ class OnlineGame {
     this.updateRemotes(delta, now);
     this.world.update(now, app.camera);
     this.followCam();
-    if (this.free) this.world.film(now, app.renderer, app.camera, (side) => {
+    this.casino.update(now, delta, app.camera);
+    if (this.free && this.zone !== 'casino') this.world.film(now, app.renderer, app.camera, (side) => {
       for (const { rig } of this.remotes.values()) if (rig.root.visible && zoneOf(rig.last.x, rig.last.z) === side) return rig;
     });
     wc.update(delta);
@@ -640,6 +675,7 @@ class OnlineGame {
         const yaw = Math.atan2(Math.sin(b.p[3] - a.p[3]), Math.cos(b.p[3] - a.p[3]));
         p = [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f, a.p[2] + (b.p[2] - a.p[2]) * f, a.p[3] + yaw * f, a.p[4] + (b.p[4] - a.p[4]) * f];
       }
+      r.rig.disarm(this.free && p[2] > CZ.z0);
       r.rig.pose(p[0], p[1], p[2], p[3], p[4], delta);
     }
   }

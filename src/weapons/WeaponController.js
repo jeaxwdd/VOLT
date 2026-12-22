@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { WEAPON_DEFINITIONS } from './WeaponDefinitions.js';
 import { WeaponMeshBuilder } from './WeaponMeshBuilder.js';
+import { dressGun } from './skins.js';
+import { OUTFITS } from '../online/clothes.js';
+import { wallet } from '../core/wallet.js';
 import { Recoil } from './Recoil.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { settingsManager } from '../core/SettingsManager.js';
@@ -80,6 +83,7 @@ export class WeaponController {
     // Every gun is built once and kept: switching costs nothing and leaks nothing
     if (this.weaponMesh) this.weaponRoot.remove(this.weaponMesh);
     this.weaponMesh = this.meshes[weaponId] ??= WeaponMeshBuilder.createWeaponMesh(weaponId, this.currentDef);
+    this.dress();
     this.weaponRoot.add(this.weaponMesh);
 
     this.muzzleFlash = this.weaponMesh.getObjectByName('muzzleFlash');
@@ -98,10 +102,13 @@ export class WeaponController {
     }
   }
 
+  // Skin and gloves the player wears
+  dress() { const w = wallet().wear; dressGun(this.weaponMesh, w.skin, w.glove, OUTFITS[w.outfit]?.sleeve); }
+
   // The graphics card lost its memory: the models need the new reflections
   rebuildMeshes() {
     for (const mesh of Object.values(this.meshes)) {
-      mesh.traverse(o => { if (o.material?.envMap) o.material.envMap = WeaponMeshBuilder.envMap; });
+      mesh.traverse(o => { for (const m of [o.material, o.userData.skin, o.userData.plain?.mat]) if (m?.envMap) m.envMap = WeaponMeshBuilder.envMap; });
     }
   }
 

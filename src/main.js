@@ -15,6 +15,7 @@ import { MODES_CONFIG } from './gamemodes/GameModesConfig.js';
 import { TargetManager } from './gamemodes/TargetManager.js';
 import { ScoreSystem } from './gamemodes/ScoreSystem.js';
 import { CrosshairRenderer } from './ui/CrosshairRenderer.js';
+import { wallet, worn, earn, onWallet, coins } from './core/wallet.js';
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
 import { MODES as ONLINE_MODES } from '../shared/maps.mjs';
@@ -165,6 +166,7 @@ class AimGameApp {
     this.mapManager.loadMap(this.selectedMapId);
     this.applyQuality();
     this.weaponController.setMeshHidden(true); // menu first
+    onWallet(() => this.weaponController.dress());
 
     // Pre-warm particle/tracer shaders behind the menu so the first shot of the
     // session doesn't pay a one-time shader compile
@@ -530,7 +532,7 @@ class AimGameApp {
     if (modeDef.isContinuousTracking) {
       const hit = raycaster.intersectObjects([...targetMeshes, ...mapColliders], false)[0];
       const end = hit ? hit.point : raycaster.ray.at(40, new THREE.Vector3());
-      if (settingsManager.get('bulletTracers')) this.particleSystem.createTracer(muzzlePos, end);
+      if (settingsManager.get('bulletTracers')) this.particleSystem.createTracer(muzzlePos, end, worn('trail')?.c);
       return;
     }
 
@@ -556,7 +558,7 @@ class AimGameApp {
 
         // Tracer line to hit
         if (settingsManager.get('bulletTracers')) {
-          this.particleSystem.createTracer(muzzlePos, hit.point);
+          this.particleSystem.createTracer(muzzlePos, hit.point, worn('trail')?.c);
         }
 
         // Show Hitmarker
@@ -576,7 +578,7 @@ class AimGameApp {
       this.scoreSystem.recordMiss(modeDef.penaltyPerMiss || 150);
 
       if (settingsManager.get('bulletTracers')) {
-        this.particleSystem.createTracer(muzzlePos, hit.point);
+        this.particleSystem.createTracer(muzzlePos, hit.point, worn('trail')?.c);
       }
 
       // Spark particles
@@ -593,7 +595,7 @@ class AimGameApp {
       this.scoreSystem.recordMiss(modeDef.penaltyPerMiss || 150);
       const farPoint = new THREE.Vector3().copy(raycaster.ray.origin).add(raycaster.ray.direction.clone().multiplyScalar(40));
       if (settingsManager.get('bulletTracers')) {
-        this.particleSystem.createTracer(muzzlePos, farPoint);
+        this.particleSystem.createTracer(muzzlePos, farPoint, worn('trail')?.c);
       }
       this.updateStatsHUD();
     }
@@ -1488,6 +1490,7 @@ class AimGameApp {
   }
 
   renderProfile() {
+    document.getElementById('pf-coins').textContent = coins(wallet().coins);
     const fmt = (sec) => {
       const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
       return h ? t('{0}h {1}m', h, m) : t('{0}m', m);
@@ -1587,6 +1590,7 @@ class AimGameApp {
     this.stats.shots += (stats.hits || 0) + (stats.misses || 0);
     (this.stats.modes[mode.id] ||= { time: 0, runs: 0 }).runs++;
     settingsManager.set('stats', this.stats);
+    earn(Math.min(150, mode.isContinuousTracking ? (parseFloat(stats.trackingTimeOn) || 0) * 3 : stats.hits)); // coins for the casino
     this.renderProfile();
     this.updatePresence('results', stats.score.toLocaleString());
 
