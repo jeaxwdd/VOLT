@@ -180,6 +180,17 @@ export const TR = {
   '{0} finished {1} in {2} s': '{0}, {1} parkurunu {2} saniyede bitirdi', '{0} is running there. Take the other side, or wait.': 'Orada {0} koşuyor. Diğer tarafı kullan ya da bekle.', '{0} is training there. Take another range.': 'Orada {0} çalışıyor. Başka bir atış alanına geç.',
   'More than 240 jumps. Bring patience.': '240 atlayıştan fazla. Sabırlı ol.',
 
+  // game room
+  'GAME ROOM': 'OYUN SALONU', 'Game Room': 'Oyun Salonu', BASKETBALL: 'BASKETBOL', BOWLING: 'BOWLING', DARTS: 'DART', 'TABLE FOOTBALL': 'LANGIRT', Basketball: 'Basketbol', Bowling: 'Bowling', Darts: 'Dart', 'Table football': 'Langırt', 'Basketball, bowling, darts and table football': 'Basketbol, bowling, dart ve langırt',
+  PLAY: 'OYNA', JOIN: 'KATIL', LEAVE: 'AYRIL', "{0}'s turn": 'Sıra: {0}', 'Your turn': 'Sıra sende', '{0} is playing': '{0} oynuyor', '{0} wins': 'Kazanan: {0}', '{0} wins at {1}': '{1}: {0} kazandı', 'You won': 'Kazandın', 'You lost': 'Kaybettin', You: 'Sen', '{0} took too long': '{0} çok bekletti, sırası geçti',
+  'Throw a ball to start': 'Başlamak için topu at', '45 seconds. Behind the line a basket counts 3.': '45 saniye. Çizginin arkasından basket 3 sayı.', '{0} of {1} went in': '{1} atışta {0} basket', '{0} in a row, +1 point': 'Üst üste {0}, +1 sayı', 'ON FIRE': 'DURDURULAMIYOR', '{0} points': '{0} puan',
+  'First to exactly 0 wins': "Tam 0'a inen kazanır", 'Three darts each turn. 301 counts down.': "Her turda üç ok. 301'den geriye sayılır.", 'Without a game you can just practise.': 'Oyun kurmadan serbest de atabilirsin.', 'BUST!': 'PATLADI', Red: 'Kırmızı', Blue: 'Mavi', 'Too many points, back to {0}': "Fazla geldi, {0} puana geri dönüldü", '{0} darts': '{0} ok', '{0} wins ': '{0} galibiyet',
+  'LANE {0}': 'PİST {0}', 'Up to 4 players, ten frames': 'En fazla 4 kişi, on tur', 'Press PLAY for a game with scores.': "Puanlı oyun için OYNA'ya bas.", 'STRIKE!': 'STRIKE!', 'SPARE!': 'SPARE!',
+  'First to {0}': '{0} olan alır', 'GOAL!': 'GOL!', 'Mouse up and down slides your men, click kicks': 'Fareyi yukarı aşağı oynat, tıklayınca vurur',
+  'RECORDS OF THE GAME ROOM': 'OYUN SALONU REKORLARI', 'Coins: basket {0} each point, bowling {1} each point, darts {2} and football {3} for a win': 'Jeton: basketbolda sayı başına {0}, bowlingde puan başına {1}, dart galibiyeti {2}, langırt galibiyeti {3}',
+  'Hold the left button, let go in the green part': 'Sol tuşu basılı tut, yeşil bölgede bırak', 'Hold the left button to steady your hand, let go to throw': 'Elini sabitlemek için sol tuşu basılı tut, bırakınca atarsın', 'Hold and let go to roll. Hold A or D as well for spin': 'Basılı tut, bırakınca atarsın. Falso için A ya da D',
+  'Mouse or W S slide the men   Click kick   E stand up': 'Fare ya da W S oyuncuları kaydırır   Tıkla vur   E kalk', 'Hold left click, let go to throw   E press a button   B back to the hall   F watch others   Tab players': 'Sol tuşu basılı tut, bırakınca at   E düğmeye bas   B salona dön   F izle   Tab oyuncular',
+
   // casino
   Kill: 'Öldürme', Match: 'Maç', 'Course finished': 'Parkur bitti', 'Aim round': 'Nişan turu',
   Casino: 'Casino', Coins: 'Jeton', coins: 'jeton', CLEAR: 'GERİ AL', READY: 'HAZIRIM', WAITING: 'BEKLİYOR', BET: 'BAHİS', 'bet {0}': 'bahis {0}',

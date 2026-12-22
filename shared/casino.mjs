@@ -170,7 +170,9 @@ export function cleanWallet(w) {
 }
 
 // ---------- the building, behind the stage of the Free Room ----------
-export const CZ = { z0: 24.5, z1: 70, x: 22, h: 8.6 }, GATE_X = 20.05;
+export const CZ = { z0: 24.5, z1: 70, x: 22, h: 8.6 };
+// The two gates in the south wall of the hall: east into the casino, west into the game room
+export const GATE = { x: 17.8, w: 3.6, h: 4.4 };
 export const TABLES = { dice: [-11.5, 39], roulette: [0, 39], duel: [11.5, 39], blackjack: [-8.5, 54], baccarat: [8.5, 54] };
 export const SLOT_Z = [29.6, 32.6, 35.6, 38.6, 41.6, 44.6], PILLARS = [[-15.5, 31.5], [15.5, 31.5], [-15.5, 47], [15.5, 47], [-15.5, 62], [15.5, 62]];
 export const LOOK = { x: 17.6, z: 27.6 }; // the figure that shows what you are looking at
@@ -178,17 +180,23 @@ const RED = 0x5c1526, STRIPE = 0x681b2d, GOLD = 0xd9a441, NIGHT = 0x1d1218, LIGH
 const deco = (x, y, z, w, h, d, c, glow = true) => box(x, y, z, w, h, d, c, { deco: true, glow });
 const mid = (CZ.z0 + CZ.z1) / 2, long = CZ.z1 - CZ.z0;
 export const CASINO = [
-  box(0, -1, mid, 2 * CZ.x + 1, 1, long + 1, 0x2a141b), box(0, CZ.h, mid, 2 * CZ.x + 1, 0.5, long + 1, 0x6b3a35),
+  box(0, -1, mid, 2 * CZ.x + 1, 1, long + 1, 0x2a141b), box(0, CZ.h, mid + 0.2, 2 * CZ.x + 1, 0.5, long + 0.6, 0x6b3a35),
   ...[-1, 1].flatMap(s => [
-    box(s * (CZ.x + 0.25), 0, mid, 0.5, CZ.h, long + 1, RED), box(s * (CZ.x - 0.06), 0, mid, 0.12, 1.1, long, NIGHT),
-    deco(s * (CZ.x - 0.09), 1.1, mid, 0.16, 0.07, long, GOLD), deco(s * (CZ.x - 0.12), CZ.h - 0.35, mid, 0.24, 0.35, long, GOLD, false), deco(s * (CZ.x - 0.25), CZ.h - 0.4, mid, 0.04, 0.05, long, LIGHT)
+    // the west wall starts behind the hallway of the game room, see shared/arcade.mjs
+    ...(s > 0 ? [box(s * (CZ.x + 0.25), 0, mid, 0.5, CZ.h, long + 1, RED)] : [box(-CZ.x - 0.25, 0, (27.9 + CZ.z1 + 0.5) / 2, 0.5, CZ.h, CZ.z1 + 0.5 - 27.9, RED), box(-CZ.x - 0.25, 0, 24.45, 0.5, 3.8, 0.9, RED), box(-CZ.x - 0.25, 3.8, 25.95, 0.5, CZ.h - 3.8, 3.9, RED)]),
+    ...((m, l) => [box(s * (CZ.x - 0.06), 0, m, 0.12, 1.1, l, NIGHT),
+      deco(s * (CZ.x - 0.09), 1.1, m, 0.16, 0.07, l, GOLD), deco(s * (CZ.x - 0.12), CZ.h - 0.35, m, 0.24, 0.35, l, GOLD, false), deco(s * (CZ.x - 0.25), CZ.h - 0.4, m, 0.04, 0.05, l, LIGHT)
+    ])(s > 0 ? mid : (28.5 + CZ.z1) / 2, s > 0 ? long : CZ.z1 - 28.5)
   ]),
   box(0, 0, CZ.z1 + 0.25, 2 * CZ.x + 1, CZ.h, 0.5, RED), deco(0, 0, CZ.z1 - 0.04, 2 * CZ.x, 1.1, 0.08, NIGHT, false), deco(0, 1.1, CZ.z1 - 0.06, 2 * CZ.x, 0.07, 0.12, GOLD),
-  deco(0, 0, CZ.z0 + 0.04, 38, CZ.h, 0.08, RED, false), deco(0, 0, CZ.z0 + 0.1, 38, 1.1, 0.06, NIGHT, false), deco(0, 1.1, CZ.z0 + 0.12, 38, 0.07, 0.12, GOLD),
+  deco(0.65, 0, CZ.z0 + 0.04, 30.7, CZ.h, 0.08, RED, false), deco(0.6, 0, CZ.z0 + 0.1, 30.6, 1.1, 0.06, NIGHT, false), deco(0.6, 1.1, CZ.z0 + 0.12, 30.6, 0.07, 0.12, GOLD),
+  // the hallway of the game room seen from in here
+  deco(-14.67, 0, 26.6, 0.06, CZ.h, 4.2, RED, false), deco(-18.35, 0, 28.53, 7.3, CZ.h, 0.06, RED, false), deco(-14.63, 0, 26.6, 0.08, 1.1, 4.2, NIGHT, false), deco(-14.61, 1.1, 26.6, 0.12, 0.07, 4.3, GOLD), deco(-18.35, 0, 28.57, 7.3, 1.1, 0.08, NIGHT, false), deco(-18.35, 1.1, 28.59, 7.4, 0.07, 0.12, GOLD),
   // around the gates, and stripes like wallpaper
-  ...[-1, 1].flatMap(s => [deco(s * 20.5, 3.75, CZ.z0 + 0.04, 3, CZ.h - 3.75, 0.08, RED, false), deco(s * 21.6, 0, CZ.z0 + 0.04, 0.8, CZ.h, 0.08, RED, false)]),
-  ...Array.from({ length: 22 }, (_, i) => CZ.z0 + 1.4 + i * 2.06).flatMap(z => [-1, 1].map(s => deco(s * (CZ.x - 0.015), 1.17, z, 0.03, 7.08, 1.03, STRIPE, false))),
-  ...Array.from({ length: 21 }, (_, i) => (i - 10) * 2.06).flatMap(x => [deco(x, 1.17, CZ.z1 - 0.015, 1.03, 7.4, 0.03, STRIPE, false), ...(Math.abs(x) < 18.4 ? [deco(x, 1.17, CZ.z0 + 0.095, 1.03, 7.4, 0.03, STRIPE, false)] : [])]),
+  deco(GATE.x, GATE.h, CZ.z0 + 0.04, GATE.w, CZ.h - GATE.h, 0.08, RED, false), deco(20.8, 0, CZ.z0 + 0.04, 2.4, CZ.h, 0.08, RED, false),
+  ...[-1.86, 1.86].map(k => deco(GATE.x + k, 0, CZ.z0 + 0.06, 0.14, GATE.h, 0.2, GOLD)), deco(GATE.x, GATE.h, CZ.z0 + 0.06, 3.86, 0.14, 0.2, GOLD),
+  ...Array.from({ length: 22 }, (_, i) => CZ.z0 + 1.4 + i * 2.06).flatMap(z => [-1, 1].filter(s => s > 0 || z > 29).map(s => deco(s * (CZ.x - 0.015), 1.17, z, 0.03, 7.08, 1.03, STRIPE, false))),
+  ...Array.from({ length: 21 }, (_, i) => (i - 10) * 2.06).flatMap(x => [deco(x, 1.17, CZ.z1 - 0.015, 1.03, 7.4, 0.03, STRIPE, false), ...(Math.abs(x) < 14.2 ? [deco(x, 1.17, CZ.z0 + 0.095, 1.03, 7.4, 0.03, STRIPE, false)] : [])]),
   // ceiling: beams with lamps
   ...[29.5, 36.5, 43.5, 50.5, 57.5, 64.5].flatMap(z => [deco(0, CZ.h - 0.45, z, 2 * CZ.x, 0.45, 0.6, 0x8c5a3a, false), deco(0, CZ.h - 0.49, z, 2 * CZ.x - 4, 0.05, 0.16, LIGHT)]),
   ...[-15.5, 15.5].flatMap(x => [deco(x, CZ.h - 0.4, mid, 0.6, 0.4, long, 0x8c5a3a, false)]),
@@ -209,5 +217,5 @@ export const CASINO = [
   box(0, 0, 26.5, 9, 1.05, 0.7, 0x3a2229), deco(0, 1.05, 26.5, 9.2, 0.07, 0.9, GOLD, false), deco(0, 0.12, 26.87, 8.8, 0.05, 0.03, LIGHT),
   box(LOOK.x, 0, LOOK.z, 2.4, 0.3, 2.4, NIGHT), deco(LOOK.x, 0.26, LOOK.z, 2.48, 0.05, 2.48, LIGHT)
 ];
-// Straight ahead of each gate
-export const CASINO_SPOTS = [[0, 0, 30.5, Math.PI], [-GATE_X + 4, 0, 28, Math.PI], [GATE_X - 5, 0, 29.6, Math.PI]];
+// In the middle, and straight ahead of the gate
+export const CASINO_SPOTS = [[0, 0, 30.5, Math.PI], [GATE.x - 3, 0, 29.6, Math.PI]];

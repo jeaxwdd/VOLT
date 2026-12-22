@@ -357,6 +357,7 @@ class AimGameApp {
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
+        this.online?.release();
         this.weaponController.stopShooting();
       } else if (e.button === 2) {
         this.toggleADS(false);

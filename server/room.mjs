@@ -8,9 +8,10 @@ import { LOBBY, SIDES, DRILLS, AIM_TIME, BOOTHS, laneMap, newTarget, zoneOf, boo
 import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor } from '../shared/maps.mjs';
 import { PAY } from '../shared/casino.mjs';
 import { Casino } from './casino.mjs';
+import { Arcade } from './arcade.mjs';
 import { BOT_NAMES, BOT_GUNS } from './bots.mjs';
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 // Bad connections must not be an advantage: whoever is cut off keeps no moves or hits from that time
 const LATE_MS = 350, CUT_MS = 700, GONE_MS = 8000;
 const MAX_FIGHTERS = 14;
@@ -64,6 +65,7 @@ export class Room {
     this.teamScore = null;
     this.dirty = false;
     this.casino = new Casino(this);
+    this.arcade = new Arcade(this);
   }
 
   now() { return Date.now(); }
@@ -123,6 +125,7 @@ export class Room {
     this.enter(p);
     if (this.targets.size) this.send(p, { t: 'targets', add: [...this.targets.values()] });
     this.casino.welcome(p);
+    this.arcade.welcome(p);
     this.notice('{0} joined', p.name);
     this.afterVote();
     return p;
@@ -153,7 +156,7 @@ export class Room {
 
   leave(p) {
     if (!this.players.has(p.id)) return;
-    if (!p.bot) this.casino.leave(p);
+    if (!p.bot) { this.arcade.leaveZone(p); this.casino.leave(p); }
     this.players.delete(p.id);
     this.stopAim(this.booths.findIndex(b => b.by === p.id));
     const left = this.humans();
@@ -209,7 +212,7 @@ export class Room {
     const s = spots[Math.max(0, i) % spots.length];
     p.pos = [s[0], s[1], s[2]];
     p.poseAt = this.now();
-    if (p.zone === 'casino') this.casino.leaveZone(p);
+    this.leaveZone(p);
     p.zone = 'hall';
     p.yaw = s[3];
     if (p.bot) p.gun = BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
@@ -517,7 +520,7 @@ export class Room {
     if (zone !== p.zone) {
       const b = boothOf(p.zone);
       if (b >= 0 && this.booths[b].by === p.id) this.stopAim(b);
-      if (p.zone === 'casino') this.casino.leaveZone(p);
+      this.leaveZone(p);
       Object.assign(p, { zone, cp: 0, ft: 0, start: 0 });
       this.dirty = true;
     }
@@ -525,6 +528,11 @@ export class Room {
     if (inStart(this.lane(zone), ...p.pos)) { // the clock starts with the first jump
       if (p.start) { p.start = 0; p.cp = 0; this.dirty = true; }
     } else if (!p.start) p.start = this.now();
+  }
+
+  leaveZone(p) {
+    if (p.zone === 'casino') this.casino.leaveZone(p);
+    if (p.zone === 'arcade') this.arcade.leaveZone(p);
   }
 
   // Somebody else who is using this lane or range right now
@@ -694,6 +702,7 @@ export class Room {
         }
         return this.afterVote();
       }
+      case 'arc': return this.arcade.message(p, m);
       case 'cas': return this.casino.message(p, m);
       case 'lane': return this.setLane(p, m);
       case 'booth': return this.setBooth(p, m);
@@ -770,6 +779,7 @@ export class Room {
       }
     }
     this.casino.tick();
+    this.arcade.tick();
     if (now - (this.sentAt || 0) > 3000) this.dirty = true; // refreshes pings
     if (this.phase === 'live') {
       if (this.roundAt && now >= this.roundAt) this.startRound();

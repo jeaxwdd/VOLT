@@ -62,11 +62,24 @@ The game opens on the **Free Room**: one big hall where everybody does what they
 | **Left and right** | A whole parkour course behind the glass on each side. Choose one of 18 courses and **Easy, Medium or Hard** on the board next to the door, then walk through. While somebody runs, the sign above the window shows them live. |
 | **Front** | Four aim ranges behind glass, each with six drills and three difficulties. 45 seconds a round. |
 | **Back** | The stage. Only the host can choose a mode and map there and start a match for everybody (or let everybody vote). |
-| **Behind the stage** | Two golden gates lead to the **casino**. |
+| **Beside the stage** | The red carpet leads into the **casino**, the neon gate into the **game room**. |
 
 Press **F** to watch the others and **E** to join whoever you are watching. **Esc** has a button to go straight to any place.
 
+### The game room
+
+<img src="docs/game-room.jpg" alt="The game room: table football, darts, basketball and bowling" width="100%" />
+
+- **Basketball:** two hoops, 45 seconds. Hold the left button and let go in the green part of the bar. Baskets from behind the line count 3, from the third in a row on you get 1 more.
+- **Darts:** three boards, 301 for up to four players. Hold the button to steady your hand.
+- **Bowling:** two lanes, ten frames with real scoring for up to four players. **A** or **D** while you hold the button gives the ball spin.
+- **Table football:** two tables, against a friend or the bot. The mouse slides your men, a click kicks. First to 5.
+
+Everybody sees every throw, the room keeps the records, and there are a few coins to win. Darts and bowling can also be played without a game, just to practise.
+
 ### The casino
+
+<img src="docs/gates.jpg" alt="The entrance of the casino" width="100%" />
 
 <img src="docs/casino.jpg" alt="Players dressed up in the casino" width="100%" />
 
@@ -218,7 +231,7 @@ npm run dev        # live dev server on http://localhost:3000
 npm run build      # single-file build -> dist/index.html
 npm run app        # run the desktop (Electron) version
 npm run dist:exe   # portable exe and installer -> release/
-npm test           # sensitivity, map, server and casino checks
+npm test           # sensitivity, map, server, casino and game room checks
 npm run server     # room without the game window (port 27900)
 ```
 
@@ -244,6 +257,11 @@ electron/discord.cjs        Discord Rich Presence over the local IPC pipe
 ```
 
 ## 📝 What's new
+
+**v2.9**
+- **Game room** next to the Free Room: basketball, bowling, darts and table football.
+- **New gates:** a red carpet with doormen into the casino, neon into the game room. Doors open when you come near.
+- Everybody in a room needs v2.9.
 
 **v2.8**
 - **Casino** behind the Free Room with eleven games, coins you earn by playing, a shop and cases.

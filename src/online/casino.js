@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {
   ROUNDS, CHIPS, REDS, POCKETS, FIELDS, HORSES, horseAt, DICE_PAY, SYMBOLS, STRIP, SLOT_PAYS, SLOT_MS, SLOT_Z, PLINKO, PLINKO_STEP, MINES, minesPay, crashAt,
-  rank, suit, handValue, isNatural, baccValue, ITEMS, itemsOf, SLOTS, RARITY, CASES, CASE_MS, HELP, PAY, CZ, TABLES, PILLARS, LOOK, GATE_X
+  rank, suit, handValue, isNatural, baccValue, ITEMS, itemsOf, SLOTS, RARITY, CASES, CASE_MS, HELP, PAY, CZ, TABLES, PILLARS, LOOK, GATE
 } from '../../shared/casino.mjs';
 import { Board, FONT } from './boards.js';
 import { Rig, bake, pools, canvasTexture } from './world.js';
@@ -155,7 +155,7 @@ export class Casino {
     const carpet = add(new THREE.Mesh(new THREE.PlaneGeometry(2 * X, z1 - z0).rotateX(-Math.PI / 2), basic({ map: carpetPicture() })), 0, 0.004, (z0 + z1) / 2);
     this.lights = pools([
       ...Object.values(TABLES).flatMap(([x, z]) => [[x, 0.012, z - 0.6, 11, 9, 0xffc98a, 0.42]]), ...SLOT_Z.map(z => [-X + 2.4, 0.013, z, 4.4, 4.2, 0xd03aff, 0.3]), [0, 0.013, z1 - 4, 40, 10, 0xffb060, 0.34],
-      [0, 0.013, 28.5, 16, 8, 0xffc98a, 0.4], [LOOK.x, 0.32, LOOK.z, 3.4, 3.4, 0xfff0cc, 0.5], ...[34, 46.5, 60].map(z => [X - 2.4, 0.013, z, 6, 13, 0xffb060, 0.32]), ...[-1, 1].map(s => [s * GATE_X, 0.013, 26.5, 4, 5, 0xffc23d, 0.5])
+      [0, 0.013, 28.5, 16, 8, 0xffc98a, 0.4], [LOOK.x, 0.32, LOOK.z, 3.4, 3.4, 0xfff0cc, 0.5], ...[34, 46.5, 60].map(z => [X - 2.4, 0.013, z, 6, 13, 0xffb060, 0.32]), [GATE.x, 0.013, 26.5, 4, 5, 0xffc23d, 0.5]
     ]);
     root.add(this.lights);
     // felt; the writing faces the players
@@ -193,12 +193,6 @@ export class Casino {
     const cards = new THREE.CanvasTexture(cardPicture()); cards.colorSpace = THREE.SRGBColorSpace; cards.anisotropy = 8;
     this.cards = {};
     for (const k of ['bj', 'baccarat']) { this.cards[k] = new THREE.Mesh(new THREE.BufferGeometry(), basic({ map: cards, transparent: true })); this.cards[k].frustumCulled = false; root.add(this.cards[k]); }
-    // gates: closed curtains whenever the other side is not drawn
-    const curtain = basic({ side: THREE.DoubleSide, map: canvasTexture(256, 480, (g) => { for (let i = 0; i < 16; i++) { const l = g.createLinearGradient(i * 16, 0, i * 16 + 16, 0); l.addColorStop(0, '#4a0f1c'); l.addColorStop(0.5, '#a3283c'); l.addColorStop(1, '#4a0f1c'); g.fillStyle = l; g.fillRect(i * 16, 0, 16, 480); } g.fillStyle = '#e0b050'; g.fillRect(0, 462, 256, 10); }) });
-    this.curtains = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 3.6), curtain); m.position.set(s * GATE_X, 1.8, z0 - 0.25); this.world.scene.add(m); return m; });
-    // signs over the gates, seen from the hall
-    const gate = basic({ transparent: true, map: canvasTexture(512, 160, (g) => { g.shadowColor = '#ffb020'; g.shadowBlur = 26; for (let i = 0; i < 2; i++) label(g, 'CASINO', 256, 84, 112, '#ffe3a0', 'center', 700); }) });
-    this.signs = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.72).rotateY(Math.PI), gate); m.position.set(s * GATE_X, 4.15, 23.96); this.world.scene.add(m); return m; });
     // the figure in the shop, and a gun next to it
     this.model = new Rig(root, '', '#e4e2dc');
     this.model.label.visible = false;
@@ -213,7 +207,7 @@ export class Casino {
     root.updateMatrixWorld(true);
     const moving = new Set([this.model.root, this.gunSpin, W, turn, ...this.dice, this.coin, ...this.reels.flat()]);
     for (const o of root.children) if (!moving.has(o)) o.matrixAutoUpdate = false;
-    this.show(false, true);
+    this.show(false);
   }
 
   get me() { return this.game.id; }
@@ -223,17 +217,7 @@ export class Casino {
   left(g, s = this.s[g]) { return Math.max(0, (s?.left || 0) - this.since(g)); }
   reelAngle(i) { return Math.PI / 2 - PI2 * ((i % 12) + 0.5) / 12; }
 
-  // Only the side you are on is drawn; both while you stand near a gate
-  show(casino, hall) {
-    if (this.shown === casino && this.hall === hall) return;
-    this.shown = casino; this.hall = hall;
-    this.root.visible = casino;
-    for (const m of this.world.casinoMeshes || []) m.visible = casino;
-    this.world.showHall(hall);
-    for (const c of this.curtains) c.visible = !(casino && hall);
-    for (const c of this.signs) c.visible = hall;
-  }
-  hide() { this.show(false, true); for (const m of [...this.curtains, ...this.signs]) m.visible = false; this.shown = null; }
+  show(on) { this.shown = this.root.visible = on; }
 
   // ---------- news from the room ----------
   receive(m) {
@@ -548,9 +532,6 @@ export class Casino {
 
   // ---------- every frame ----------
   update(now, delta, camera) {
-    const z = camera.position.z, free = this.game.free;
-    if (!free) return;
-    this.show(z > 14, z < 36);
     if (!this.shown) return this.warmUp(now);
     if (this.stale.size) { const [n] = this.stale; this.stale.delete(n); this.draw([n]); } // one per frame
     this.takePicture(now);

@@ -113,6 +113,7 @@ export class OnlineHud {
     else if (booth?.by) set(this.timeEl, clock(booth.left - (now - g.roomAt)));
     else if ((g.free ? r.phase === 'lobby' : r.phase === 'live' && MODES[r.mode].course) && g.runStart) set(this.timeEl, secs(Math.max(0, now - g.runStart)));
     else set(this.timeEl, g.endsAt ? clock(left) : '');
+    if (g.free && g.zone === 'arcade' && !g.follow) set(this.goalEl, g.arcade.status());
     set(this.net, `${g.ping} ms  ·  ${g.app.currentFps} FPS`);
     // Countdown before a match, a round, or a respawned run
     const wait = r.phase === 'starting' ? left : frozen ? g.freezeUntil - now : 0;
@@ -155,6 +156,7 @@ export class OnlineHud {
     if (g.free) {
       const b = r.booths[boothOf(g.zone)];
       if (g.follow) return this.place(g.zoneOf(g.follow));
+      if (g.zone === 'arcade') return g.arcade.status();
       if (g.course) return t('Checkpoint {0} of {1}', g.cp, g.course.checkpoints.length);
       if (b) return b.by ? t('{0} hits', b.score) : t('Shoot START when you are ready');
       return t('{0} of {1} players', r.players.filter(p => !p.bot).length, r.max);
@@ -171,6 +173,7 @@ export class OnlineHud {
   place(zone, short = false) {
     const r = this.game.room, b = r.booths[boothOf(zone)], l = r.lanes[zone];
     if (zone === 'casino') return t('Casino');
+    if (zone === 'arcade') return t('Game Room');
     if (l) return `${t(MAPS[l.map].name)}, ${t(LEVELS[l.level].name)}`;
     if (b) return short ? t('Aim {0}', boothOf(zone) + 1) : `${t(DRILLS[b.drill].name)}, ${t(LEVELS[b.level].name)}`;
     return t('Hall');
@@ -188,6 +191,7 @@ export class OnlineHud {
     this.help.textContent = t(room ? (g.follow ? 'F next player   E join in   Mouse look around'
       : SIDES.includes(g.zone) ? 'T restart   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   F watch others   Enter chat   Tab players'
+        : g.zone === 'arcade' ? (g.arcade.seat ? 'Mouse or W S slide the men   Click kick   E stand up' : 'Hold left click, let go to throw   E press a button   B back to the hall   F watch others   Tab players')
         : g.zone !== 'hall' ? 'B back to the hall   F watch others   1-9 weapon   Enter chat   Tab players'
           : 'WASD move   Space jump   Shoot or press E on a board   F watch others   Enter chat   Tab players   Esc menu')
       : g.watching ? (g.spec ? 'WASD walk around   F or click: follow a fighter, then back to the glass' : 'F or click: next player   Mouse: look around')
@@ -265,7 +269,7 @@ export class OnlineHud {
     const lobby = r.phase === 'lobby' || r.phase === 'starting', can = r.pick === 'vote' || g.isHost;
     if (lobby) {
       const go = (label, zone) => { const b = el('button', 'btn-chip', label); b.type = 'button'; b.onclick = () => { soundManager.playUIClick(); g.goTo(zone); g.app.resumeGame(); }; return b; };
-      section(t('Go to'), [go(t('Hall'), 'hall'), go(t('Casino'), 'casino'), ...SIDES.map(s => go(this.place(s), s)), ...BOOTHS.map((_, i) => go(t('Aim {0}', i + 1), 'aim' + i))]);
+      section(t('Go to'), [go(t('Hall'), 'hall'), go(t('Casino'), 'casino'), go(t('Game Room'), 'arcade'), ...SIDES.map(s => go(this.place(s), s)), ...BOOTHS.map((_, i) => go(t('Aim {0}', i + 1), 'aim' + i))]);
       const lanes = el('div', 'om-picks lanes');
       for (const side of SIDES) for (const [kind, list, title] of [['map', COURSES.map(id => [id, MAPS[id].name]), side === 'west' ? 'Parkour on the left' : 'Parkour on the right'], ['level', Object.entries(LEVELS).map(([id, l]) => [id, l.name]), 'Difficulty']]) {
         const label = el('label', '', t(title)), sel = el('select');

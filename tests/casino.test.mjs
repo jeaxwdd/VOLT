@@ -33,11 +33,11 @@ for (const id in C.CASES) { let v = 0; for (let i = 0; i < 1e5; i++) v += C.ITEM
 assert.deepEqual(C.cleanWallet({ coins: -5, own: ['cap', 'cap', 'x', '__proto__', 7], wear: { hat: 'cap', skin: 'gold' } }), { coins: 0, own: ['cap'], wear: { hat: 'cap' } });
 assert.equal(C.cleanWallet(undefined).coins, C.START_COINS);
 
-// the building: both gates lead in, every table and wall holds
+// the building: the gates lead into the casino and the game room, every table and wall holds
 for (const s of [-1, 1]) {
-  const p = newBody(s * C.GATE_X, 0.01, 16);
-  for (let t = 0; t < 128 * 3; t++) stepPlayer(p, { x: (s * C.GATE_X - p.x) * 3, z: 1 }, LOBBY.boxes);
-  assert(zoneOf(p.x, p.z) === 'casino' && p.y > -0.1, `gate ${s}: stopped at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+  const p = newBody(s * C.GATE.x, 0.01, 16);
+  for (let t = 0; t < 128 * 3; t++) stepPlayer(p, { x: (s * C.GATE.x - p.x) * 3, z: 1 }, LOBBY.boxes);
+  assert(zoneOf(p.x, p.z) === (s > 0 ? 'casino' : 'arcade') && p.y > -0.1, `gate ${s}: stopped at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
 }
 for (const [x, y, z] of C.CASINO_SPOTS) assert(!blocked(LOBBY.boxes, x, y + 0.01, z), `spot ${x}, ${z}`);
 for (const [x, z] of Object.values(C.TABLES)) assert(!blocked(LOBBY.boxes, x, 0.01, z - 1.8));

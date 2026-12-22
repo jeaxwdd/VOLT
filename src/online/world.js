@@ -430,8 +430,11 @@ export class World {
     const free = map === LOBBY;
     this.drop(this.meshes);
     this.drop(this.casinoMeshes);
+    this.drop(this.arcadeMeshes);
     this.meshes = this.add(map.draw || map.boxes);
     this.casinoMeshes = free ? this.add(map.casino) : [];
+    this.arcadeMeshes = free ? this.add(map.arcade) : [];
+    this.seen = '';
     for (const side of SIDES) if (!free) { this.drop(this.lanes[side]?.meshes); delete this.lanes[side]; }
     this.scene.background.setHex(map.sky);
     Object.assign(this.scene.fog, free ? { near: 70, far: 480 } : { near: 1e8, far: 1e9 });
@@ -444,10 +447,15 @@ export class World {
     if (!free) for (const b of this.boards) b.show(null);
   }
 
-  // The hall is not drawn from deep inside the casino
-  showHall(on) {
-    this.hallOn = on;
-    for (const o of [...this.meshes, ...this.lobbyOnly, ...SIDES.flatMap(s => this.lanes[s]?.meshes || []), this.hall]) o.visible = on;
+  // Only the rooms you can see into are drawn, see gates.js
+  see({ hall, casino, arcade }) {
+    const key = `${hall}${casino}${arcade}`;
+    if (this.seen === key) return;
+    this.seen = key;
+    this.hallOn = hall;
+    for (const m of this.casinoMeshes) m.visible = casino || hall;
+    for (const m of this.arcadeMeshes) m.visible = arcade || hall; // the runners on the left see it from outside
+    for (const o of [...this.meshes, ...this.lobbyOnly, ...SIDES.flatMap(s => this.lanes[s]?.meshes || []), this.hall]) o.visible = hall;
   }
 
   // The courses behind the two windows. True when one was rebuilt
@@ -500,7 +508,7 @@ export class World {
   }
 
   dispose() {
-    this.drop([...this.meshes, ...this.casinoMeshes]);
+    this.drop([...this.meshes, ...this.casinoMeshes, ...this.arcadeMeshes]);
     for (const side of SIDES) this.drop(this.lanes[side]?.meshes);
     for (const s of this.screens) { s.shot.dispose(); s.mesh.geometry.dispose(); }
     for (const b of this.boards) { b.tex.dispose(); b.mesh.geometry.dispose(); }
@@ -510,7 +518,7 @@ export class World {
   // ---------- boards ----------
   buildBoards() {
     const s = this.hall, board = (...a) => new Board(s, ...a), { x: X, z: Z } = HALL;
-    this.stage = board(0, 5.15, Z - 0.1, 37.8, 8.6, 'n');
+    this.stage = board(0, 4.85, Z - 0.1, 37.8, 8.6, 'n', 80, 0.76);
     // big signs above the windows, and where you choose: next to the door, in front of you
     this.laneSigns = { west: board(-X + 0.06, 8.05, -7.6, 31, 4.5, 'e', 60), east: board(X - 0.06, 8.05, -7.6, 31, 4.5, 'w', 60) };
     this.laneBoards = { west: board(-X + 0.06, 3, 17.2, 11.6, 5, 'e', 110), east: board(X - 0.06, 3, 17.2, 11.6, 5, 'w', 110) };

@@ -9,13 +9,15 @@ import { settingsManager } from '../core/SettingsManager.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { World, Rig } from './world.js';
 import { Casino } from './casino.js';
+import { Arcade } from './arcade.js';
+import { Gates } from './gates.js';
 import { ITEMS, CZ } from '../../shared/casino.mjs';
 import { wallet, saveWallet, worn } from '../core/wallet.js';
 import { OnlineHud } from './OnlineHud.js';
 import { PeerSocket, isCode } from './p2p.js';
 import { t as tr } from '../core/i18n.js'; // `t` is a distance or a time in here
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 export const DEFAULT_PORT = 27900;
 const SEND_MS = 1000 / 60;
 const CUT_MS = 800, GONE_MS = 10000; // no word from the room: stand still, then give up
@@ -72,8 +74,10 @@ class OnlineGame {
     this.room = null;
     this.world = new World();
     this.casino = new Casino(this);
-    this.world.more = this.casino.boards;
     this.hud = new OnlineHud(this);
+    this.gates = new Gates(this);
+    this.arcade = new Arcade(this);
+    this.world.more = [...this.casino.boards, ...this.arcade.boards];
     this.remotes = new Map();       // id -> { rig, buf, offset, jitter }
     this.keys = new Set();
     this.body = newBody();
@@ -96,6 +100,7 @@ class OnlineGame {
     this.lastPose = '';
     this.freshTrigger = false;
     this.ownWeapon = app.selectedWeaponId;
+    this.people = [];
     this.zone = 'hall';             // where in the Free Room, see shared/freeroom.mjs
 
     this.onKeyUp = (e) => {
@@ -141,6 +146,8 @@ class OnlineGame {
     this.app.exitOnline(why);
     this.remotes.forEach(r => r.rig.remove());
     this.casino.dispose();
+    this.arcade.dispose();
+    this.gates.dispose();
     this.world.dispose();
   }
 
@@ -202,6 +209,7 @@ class OnlineGame {
         if (m.d > 0 && m.why) soundManager.playCasino(m.d >= 2000 ? 'big' : 'win', 0.8);
         this.casino.refresh();
         return;
+      case 'arc': return this.arcade.receive(m);
       case 'cas': return this.casino.receive(m);
       case 'pong': this.ping = Math.round(now - m.c); return;
       case 'chat': { const p = this.player(m.id); if (p) this.hud.chat(p.name, this.color(p), m.text); return; }
@@ -245,7 +253,7 @@ class OnlineGame {
       const pvp = m.phase === 'live' && this.mode.pvp;
       r.rig.label.visible = !pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team); // enemy names would give away positions
     }
-    if (!this.free) this.casino.hide();
+    if (!this.free) { this.casino.show(false); this.arcade.hide(); this.gates.hide(); }
     if (this.free) {
       this.casino.draw(['rich']);
       const changed = this.world.setLanes(m.lanes);
@@ -357,13 +365,17 @@ class OnlineGame {
   trigger() {
     this.freshTrigger = true;
     if (this.watching) this.nextFollow();
-    if (this.zone === 'casino' && !this.app.isPaused) this.press(); // no guns in here, a click presses the button
+    if (this.app.isPaused || !this.free) return;
+    if (this.zone === 'casino') this.press(); // no guns in here, a click presses the button
+    else if (this.zone === 'arcade') { if (this.aimed?.item && !this.arcade.seat) this.press(); else this.arcade.down(); }
   }
+  release() { this.arcade.letGo(); }
 
   // The button under the crosshair
   press(item = this.aimed?.item) {
     if (!item || this.follow) return;
-    if (this.world.more.includes(this.aimed?.board)) return this.casino.press(item.action);
+    if (this.casino.boards.includes(this.aimed?.board)) return this.casino.press(item.action);
+    if (this.arcade.boards.includes(this.aimed?.board)) return this.arcade.press(item.action);
     this.send(item.action);
     soundManager.playUIClick();
   }
@@ -382,6 +394,7 @@ class OnlineGame {
 
   // Walk there without walking
   goTo(zone) {
+    this.arcade.standUp();
     this.follow = 0;
     this.keys.clear();
     this.teleport(...spotIn(zone, this.lanes));
@@ -506,6 +519,7 @@ class OnlineGame {
     if (e.code === 'Space') { this.jumpPressed = true; return true; }
     if (e.code === 'Enter') { e.preventDefault(); this.keys.clear(); this.hud.openChat(); return true; }
     if (this.free) {
+      if (this.arcade.seat && ['KeyE', 'KeyF', 'KeyT', 'Space'].includes(e.code)) { if (e.code === 'KeyE') this.arcade.standUp(); return true; }
       if (e.code === 'KeyF') { this.nextFollow(); return true; }
       if (e.code === 'KeyE') {
         if (this.follow) this.goTo(this.zoneOf(this.follow)); // join whoever you are watching
@@ -536,7 +550,7 @@ class OnlineGame {
       else this.hud.big('', '', 0);
     }
     const waiting = now < this.freezeUntil, frozen = waiting || cut;
-    const parkour = this.free ? this.zone === 'casino' || SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
+    const parkour = this.free ? this.zone === 'casino' || this.zone === 'arcade' || SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
     wc.disabled = !this.alive || frozen || parkour || !act;
     wc.fairRecoil = this.pvp;
     // Fights reward stopping before you shoot. The AWP is only accurate through the scope.
@@ -555,7 +569,7 @@ class OnlineGame {
 
     if (this.alive || this.spec) {
       const len = Math.hypot(f, s) || 1;
-      const input = frozen || this.follow ? { x: 0, z: 0 } : {
+      const input = frozen || this.follow || this.arcade.busy ? { x: 0, z: 0 } : {
         x: (-sin * f + cos * s) / len, z: (-cos * f - sin * s) / len,
         jump: act && k.has('Space'), pressed: this.jumpPressed && act, walk: k.has('ShiftLeft')
       };
@@ -580,14 +594,24 @@ class OnlineGame {
     this.updateRemotes(delta, now);
     this.world.update(now, app.camera);
     this.followCam();
-    this.casino.update(now, delta, app.camera);
-    if (this.free && this.zone !== 'casino') this.world.film(now, app.renderer, app.camera, (side) => {
+    if (this.free) {
+      if (this.arcade.seat) this.arcade.look(now, act);
+      app.updateCameraRotation();
+      this.people.length = 0;
+      this.people.push(app.camera.position);
+      for (const { rig } of this.remotes.values()) if (rig.root.visible) this.people.push(rig.last);
+      const see = this.gates.update(now, delta, app.camera, this.people);
+      this.world.see(see);
+      this.casino.show(see.casino); this.arcade.show(see.arcade);
+      this.casino.update(now, delta, app.camera); this.arcade.update(now, delta, app.camera);
+    }
+    if (this.free && this.world.hallOn) this.world.film(now, app.renderer, app.camera, (side) => {
       for (const { rig } of this.remotes.values()) if (rig.root.visible && zoneOf(rig.last.x, rig.last.z) === side) return rig;
     });
     wc.update(delta);
     app.particleSystem.update(delta);
     app.updateCameraRotation();
-    if (this.free) { this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
+    if (this.free) { this.arcade.chase(app.camera); this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
     this.hud.update(now, waiting);
   }
 
@@ -605,7 +629,7 @@ class OnlineGame {
 
   // The button under the crosshair lights up
   aim() {
-    const c = this.app.camera, d = c.getWorldDirection(_n), show = !this.follow && !this.app.isPaused;
+    const c = this.app.camera, d = c.getWorldDirection(_n), show = !this.follow && !this.app.isPaused && !this.arcade.seat;
     const hit = show ? this.world.pick(c.position, d, 60) : null;
     this.aimed = hit?.item && rayWorld(c.position, d, this.world.walls, hit.t - 0.1).box ? null : hit;
     this.world.pointer.at(this.aimed);

@@ -726,3 +726,11 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 .oh-coins b { padding: 8px 16px 8px 40px; font-size: 20px; font-variant-numeric: tabular-nums; border-radius: 20px; border: 1px solid rgba(240, 194, 74, 0.35); background: radial-gradient(circle at 21px 50%, #fff0b8 0 4px, #f0c24a 4.5px 10px, transparent 10.5px), rgba(12, 12, 14, 0.78); }
 .oh-coins span { font-size: 17px; color: #ffd76a; opacity: 0; }
 .oh-hp:not(.hidden) ~ .oh-coins, .oh-coins:has(~ .oh-hp:not(.hidden)) { display: none; }
+
+.oh-power { left: 50%; bottom: 84px; width: 300px; margin-left: -150px; text-align: center; }
+.oh-power { white-space: nowrap; }
+.oh-power span { position: relative; left: 50%; transform: translateX(-50%); display: inline-block; padding: 4px 12px; margin-bottom: 8px; border-radius: 8px; background: rgba(12, 12, 24, 0.7); font-size: 14px; font-weight: 600; text-shadow: 0 1px 3px #000; }
+.oh-power i { position: relative; display: block; height: 14px; border-radius: 7px; background: rgba(12, 12, 24, 0.82); border: 1px solid rgba(255, 255, 255, 0.25); overflow: hidden; }
+.oh-power u { position: absolute; inset: 0; background: linear-gradient(90deg, #2fe6ff, #ff3da6); transform-origin: left; transform: scaleX(0); }
+.oh-power s { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(120, 255, 90, 0.85); box-shadow: 0 0 8px #7dff5a; }
+.oh-power span:empty { visibility: hidden; }

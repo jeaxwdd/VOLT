@@ -16,14 +16,14 @@ const boardMaterial = (map) => {
 };
 
 export class Board {
-  constructor(scene, x, y, z, w, h, face, scale = 80) {
-    Object.assign(this, { x, y, z, w, h, face, scale, items: [], key: '' });
+  constructor(scene, x, y, z, w, h, face, scale = 80, zoom = 1) { // zoom: the whole board smaller or bigger, places on it stay the same
+    Object.assign(this, { x, y, z, w, h, face, scale, zoom, items: [], key: '' });
     [this.rot, this.rx, this.rz] = FACE[face];
     this.cv = document.createElement('canvas');
     this.cv.width = Math.round(w * scale); this.cv.height = Math.round(h * scale);
     this.tex = new THREE.CanvasTexture(this.cv);
     this.tex.anisotropy = 8;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), boardMaterial(this.tex));
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * zoom, h * zoom), boardMaterial(this.tex));
     this.mesh.position.set(x, y, z);
     this.mesh.rotation.y = this.rot;
     this.mesh.visible = false;
@@ -107,7 +107,7 @@ export class Board {
     if (!this.mesh.visible) return null;
     const side = this.rx ? 'z' : 'x', t = (this[side] - o[side]) / d[side];
     if (!(t > 0) || d[side] * (this.face === 's' || this.face === 'e' ? 1 : -1) > 0) return null; // from behind
-    const px = (o.x + d.x * t - this.x) * this.rx + (o.z + d.z * t - this.z) * this.rz + this.w / 2, py = this.y + this.h / 2 - (o.y + d.y * t);
+    const px = ((o.x + d.x * t - this.x) * this.rx + (o.z + d.z * t - this.z) * this.rz) / this.zoom + this.w / 2, py = this.h / 2 + (this.y - o.y - d.y * t) / this.zoom;
     if (px < 0 || py < 0 || px > this.w || py > this.h) return null;
     return { t, board: this, item: this.items.find(i => i.action && px >= i.x && px <= i.x + i.w && py >= i.y && py <= i.y + i.h) || null };
   }
@@ -129,10 +129,10 @@ export class Pointer {
   at(hit) {
     this.root.visible = !!hit?.item;
     if (!hit?.item) return;
-    const b = hit.board, i = hit.item, u = i.x - b.w / 2, out = 0.03;
+    const b = hit.board, i = hit.item, u = (i.x - b.w / 2) * b.zoom, out = 0.03;
     const nx = b.face === 'e' ? out : b.face === 'w' ? -out : 0, nz = b.face === 's' ? out : b.face === 'n' ? -out : 0;
-    this.root.position.set(b.x + b.rx * u + nx, b.y + b.h / 2 - i.y, b.z + b.rz * u + nz);
+    this.root.position.set(b.x + b.rx * u + nx, b.y + (b.h / 2 - i.y) * b.zoom, b.z + b.rz * u + nz);
     this.root.rotation.y = b.rot;
-    this.root.scale.set(i.w, i.h, 1);
+    this.root.scale.set(i.w * b.zoom, i.h * b.zoom, 1);
   }
 }

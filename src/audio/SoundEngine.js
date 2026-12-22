@@ -253,6 +253,17 @@ class SoundEngine {
     else if (what === 'tick') this.tone(t, 0.025, { type: 'square', f0: 1900, f1: 1300, gain: 0.05 * v });
     else if (what === 'reel') { this.tone(t, 0.09, { type: 'triangle', f0: 190, f1: 110, gain: 0.4 * v }); this.noise(t, 0.05, { freq: 1500, gain: 0.35 * v }); }
     else if (what === 'boom') { this.noise(t, 0.5, { freq: 900, freqEnd: 90, gain: 0.8 * v }); this.tone(t, 0.4, { f0: 120, f1: 35, gain: 0.5 * v }); }
+    else if (what === 'bounce') { this.tone(t, 0.12, { f0: 150, f1: 70, gain: 0.55 * v }); this.noise(t, 0.04, { freq: 700, gain: 0.3 * v }); }
+    else if (what === 'rim') { this.tone(t, 0.22, { type: 'triangle', f0: 420, f1: 390, gain: 0.3 * v }); this.tone(t, 0.12, { type: 'square', f0: 1130, gain: 0.05 * v }); }
+    else if (what === 'net') this.noise(t, 0.26, { type: 'bandpass', freq: 5200, freqEnd: 2200, q: 0.8, gain: 0.55 * v });
+    else if (what === 'whoosh') this.noise(t, 0.2, { type: 'bandpass', freq: 500, freqEnd: 1500, q: 0.9, gain: 0.35 * v });
+    else if (what === 'dart') { this.noise(t, 0.05, { freq: 1500, gain: 0.8 * v }); this.tone(t, 0.09, { type: 'triangle', f0: 260, f1: 120, gain: 0.5 * v }); }
+    else if (what === 'roll') this.noise(t, 1.7, { freq: 190, freqEnd: 330, gain: 0.75 * v });
+    else if (what === 'pins') for (let i = 0; i < 9; i++) { const d = i * i * 0.011; this.tone(t + d, 0.09, { type: 'triangle', f0: 900 + (i * 397) % 700, f1: 500, gain: 0.26 * v }); this.noise(t + d, 0.06, { type: 'bandpass', freq: 1700 + (i * 531) % 1300, q: 1.2, gain: 0.4 * v }); }
+    else if (what === 'knock') { this.tone(t, 0.05, { type: 'triangle', f0: 900, f1: 480, gain: 0.32 * v }); this.noise(t, 0.03, { type: 'highpass', freq: 2200, gain: 0.2 * v }); }
+    else if (what === 'goal') { this.noise(t, 0.14, { freq: 900, gain: 0.5 * v }); [523, 659, 784, 1047].forEach((f, i) => this.tone(t + 0.1 + i * 0.07, 0.22, { type: 'square', f0: f, gain: 0.07 * v })); }
+    else if (what === 'door') { this.tone(t, 0.5, { type: 'triangle', f0: 90, f1: 130, gain: 0.22 * v }); this.noise(t, 0.35, { freq: 500, freqEnd: 250, gain: 0.25 * v }); [523, 784].forEach((f, i) => this.tone(t + 0.12 + i * 0.12, 0.6, { type: 'triangle', f0: f, gain: 0.09 * v })); }
+    else if (what === 'slide') { this.noise(t, 0.4, { type: 'bandpass', freq: 900, freqEnd: 2400, q: 0.8, gain: 0.3 * v }); [880, 1319].forEach((f, i) => this.tone(t + i * 0.09, 0.14, { type: 'square', f0: f, gain: 0.05 * v })); }
     else if (what === 'lose') [392, 330, 262].forEach((f, i) => this.tone(t + i * 0.11, 0.2, { type: 'triangle', f0: f, gain: 0.14 * v }));
     else (what === 'big' ? [523, 659, 784, 1047, 1319, 1568, 2093] : [784, 1047, 1319]).forEach((f, i) => { this.tone(t + i * 0.08, 0.32, { type: 'triangle', f0: f, gain: 0.24 * v }); this.tone(t + i * 0.08, 0.2, { f0: f * 2, gain: 0.08 * v }); });
   }
