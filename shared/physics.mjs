@@ -1,7 +1,7 @@
 // Player movement + ray math for online maps. Pure functions, no three.js:
 // the client runs it, the tests run it, and the server uses the same constants.
 export const PLAYER = { half: 0.35, height: 1.8, eye: 1.65, hitHalf: 0.42, hitHeight: 1.88 };
-export const MOVE = { speed: 6.6, walk: 3.4, jump: 7.8, gravity: 22, groundAccel: 14, airAccel: 5, friction: 11, step: 0.5, maxFall: 40 };
+export const MOVE = { speed: 6.6, walk: 3.4, jump: 7.8, gravity: 22, groundAccel: 14, airAccel: 5, friction: 11, step: 0.5, maxFall: 40, bhopMax: 12, bhopWish: 0.4, bhopAccel: 45 };
 export const TICK = 1 / 128;
 
 export function newBody(x = 0, y = 0, z = 0) {
@@ -34,10 +34,14 @@ function moveSide(p, boxes, axis, d) {
   }
 }
 
-// input: { x, z } wish direction in world space (length <= 1), jump (held), pressed (edge), walk
+// input: { x, z } wish direction in world space (length <= 1), jump (held), pressed (edge), walk,
+// strafe (only A or D is down), bhop (speed may be built up like in CS: hold jump, press only A or D
+// in the air and turn the mouse the same way). Off in fights, where it would be unfair.
 export function stepPlayer(p, input, boxes, dt = TICK) {
-  const max = input.walk ? MOVE.walk : MOVE.speed;
-  if (p.ground) {
+  const max = input.walk ? MOVE.walk : MOVE.speed, before = Math.hypot(p.vx, p.vz);
+  const hops = input.bhop && p.ground && (input.jump || input.pressed || p.buffer > 0); // leaves again at once: nothing to brake
+  const strafe = input.bhop && input.strafe && !p.ground && before > MOVE.speed * 0.75;
+  if (p.ground && !hops) {
     const drop = Math.max(0, 1 - MOVE.friction * dt);
     p.vx *= drop; p.vz *= drop;
   }
@@ -45,14 +49,14 @@ export function stepPlayer(p, input, boxes, dt = TICK) {
   const len = Math.hypot(input.x, input.z);
   if (len > 0.01) {
     const wx = input.x / len, wz = input.z / len;
-    const add = max * Math.min(1, len) - (p.vx * wx + p.vz * wz);
+    const add = (strafe ? MOVE.bhopWish : max * Math.min(1, len)) - (p.vx * wx + p.vz * wz);
     if (add > 0) {
-      const a = Math.min(add, (p.ground ? MOVE.groundAccel : MOVE.airAccel) * max * dt);
+      const a = Math.min(add, strafe ? MOVE.bhopAccel * dt : (p.ground ? MOVE.groundAccel : MOVE.airAccel) * max * dt);
       p.vx += wx * a; p.vz += wz * a;
     }
-    // No bunny-hop speed building: keep it fair and the parkour gaps predictable
-    const sp = Math.hypot(p.vx, p.vz);
-    if (sp > MOVE.speed && !p.boosted) { p.vx *= MOVE.speed / sp; p.vz *= MOVE.speed / sp; }
+    // Without bunny hopping nothing gets faster than running; with it, only the right strafe does
+    const sp = Math.hypot(p.vx, p.vz), top = strafe ? MOVE.bhopMax : input.bhop ? Math.max(MOVE.speed, Math.min(before, MOVE.bhopMax)) : MOVE.speed;
+    if (sp > top && !p.boosted) { p.vx *= top / sp; p.vz *= top / sp; }
   }
 
   p.buffer = input.pressed ? 0.12 : Math.max(0, p.buffer - dt);

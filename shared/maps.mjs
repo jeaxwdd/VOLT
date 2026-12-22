@@ -81,7 +81,7 @@ export function build({ id, name, desc, theme, steps: written }, level, order = 
     const color = last ? theme.finish : cp ? theme.cp : pad ? theme.pad : theme.plat[i % theme.plat.length];
     const b = box(cx, y - 0.5, cz, hx ? l : w, 0.5, hx ? w : l, color, pad ? { pad } : undefined);
     boxes.push(b);
-    path.push({ box: b, gap, dy, side, pad });
+    path.push({ box: b, gap, dy, side, pad, push: !!cp && !last && !pad });
     if (hurdle) boxes.push(box(cx, y, cz, hx ? 0.4 : w, hurdle, hx ? w : 0.4, theme.start));
     if (cp || last) { checkpoints.push({ x: cx, y, z: cz, yaw: Math.atan2(-hx, -hz) }); floors.push(y); }
     if (turn) {
@@ -99,6 +99,12 @@ export function build({ id, name, desc, theme, steps: written }, level, order = 
     spawns: [[-2.4, 0, 1.5, 0], [0, 0, 1.5, 0], [2.4, 0, 1.5, 0], [-1.2, 0, 0, 0], [1.2, 0, 0, 0], [0, 0, 2.4, 0]]
   };
 }
+// Checkpoint platforms are pushing places: whoever stands on one can push a friend who is on it too.
+// You only fall back to that same checkpoint. Positions are [x, y, z] of the feet
+export const PUSH = { reach: 2.8, speed: 11, up: 4.5, every: 1200, safe: 1800 };
+const onTop = (b, [x, y, z], side, high) => x > b.x0 - side && x < b.x1 + side && z > b.z0 - side && z < b.z1 + side && y > b.y1 - 0.3 && y < b.y1 + high;
+export const pushSpot = (map, p) => map.path?.find(s => s.push && onTop(s.box, p, 0.4, 1.8))?.box;
+export const canPush = (map, p, q) => { const b = pushSpot(map, p); return !!b && onTop(b, q, 0.6, 2.2) && Math.hypot(q[0] - p[0], q[2] - p[2]) < PUSH.reach; };
 // Every course is played longer than it is written: its own sections come back in a new order
 // (1 = start to first checkpoint, 2 = the next...). A minus sign mirrors a section, so it does
 // not feel like the same one. The orders were searched so that no platform hangs over another.

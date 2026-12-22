@@ -69,8 +69,9 @@ export class ParticleSystem {
   // Draws one of everything where nobody sees it. A shader is only built when it is first
   // drawn, and again for every arena with other lights: without this the first shot froze.
   warm() {
-    this.burst(_far, 0xffffff, 1, 0.1, 0.1, 0, _up, 1, 1, 1);
+    this.burst(_far, 0xffffff, 1, 0.1, 0.35, 0, _up, 1, 1, 1); // 0.35 s: drawn at least twice even right after loading
     this.createTracer(_far, _up.clone().add(_far));
+    this.bulletTracers.at(-1).maxLife = 0.35;
     this.addHole(_far, _up);
   }
 

@@ -60,6 +60,28 @@ async function join(name, extra = {}, opts = {}) {
   assert(!r.players.has(p.id), 'gone for good after 8 s');
 }
 
+// pushing friends: only on a checkpoint platform, only close, not again and again
+{
+  const r = new Room({}), out = [];
+  let now = 1e6;
+  r.now = () => now;
+  const sock = (log) => ({ readyState: 1, bufferedAmount: 0, send: (s) => log?.push(JSON.parse(s)), close() {}, terminate() {} });
+  const p = r.join(sock(out), { v: PROTOCOL, name: 'P' }), q = r.join(sock(), { v: PROTOCOL, name: 'Q' });
+  const lane = laneMap('west', 'rookie', 'normal'), b = lane.path.find(s => s.push).box, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
+  const go = (a, ...at) => { now += 20; r.message(a, { t: 's', c: now - 5e5, l: a.life, p: [...at, 0, 0] }); };
+  const push = (a, v) => { const n = out.filter(m => m.t === 'push').length; r.message(a, { t: 'push', id: v.id }); return out.filter(m => m.t === 'push').length > n; };
+  go(p, ...lane.start); go(q, ...lane.start);
+  assert(!push(p, q), 'the start is no pushing place');
+  go(p, x, b.y1, z); assert(!push(p, q), 'too far away');
+  go(q, x + 1, b.y1, z);
+  assert(push(p, q)); const m = out.findLast(o => o.t === 'push');
+  assert(m.id === q.id && m.by === p.id && m.x === 1 && m.z === 0, 'away from the pusher');
+  now += 1300; assert(!push(p, q), 'a moment of peace for whoever was pushed'); assert(push(q, p));
+  now += 600; assert(push(p, q)); assert(!push(p, p));
+  r.message(p, { t: 'push', id: 'x' }); r.message(p, { t: 'push' });
+  for (const id in MAPS) if (MAPS[id].path) assert(MAPS[id].path.filter(s => s.push).length >= 3, `${id} has too few pushing places`);
+}
+
 // Free Room: a run, an aim round and a course change at the same time, and nobody disturbs the others
 {
   const r = new Room({}), out = [];

@@ -174,7 +174,7 @@ export class Casino {
     const c = this.crash, now = this.now();
     if (c.phase === 'idle' || now < c.at) return;
     if (c.phase === 'bet') {
-      c.point = Math.min(1000, crashPoint());
+      c.point = crashPoint();
       Object.assign(c, { phase: 'run', from: now, at: now + crashTime(c.point) });
       for (const id in c.bets) { const p = this.room.players.get(+id); if (p) this.wallet(p); }
     } else if (c.phase === 'run') {

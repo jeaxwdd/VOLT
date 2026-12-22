@@ -219,19 +219,22 @@ export class Casino {
 
   show(on) { this.shown = this.root.visible = on; }
 
+  // Quieter the further away the table is
+  hear(what, [x, z], v = 1) { const c = this.game.app.camera.position; soundManager.playCasino(what, v / (1 + Math.hypot(c.x - x, c.z - z) / 4)); }
+
   // ---------- news from the room ----------
   receive(m) {
     const g = m.g, old = this.s[g], s = this.s[g] = m.s, now = performance.now(), near = this.shown;
     this.at[g] = now;
-    const cue = (k, v) => near && soundManager.playCasino(k, v);
+    const cue = (k, at, v) => near && this.hear(k, at, v);
     if (m.ball) this.balls.push({ ...m.ball, at: now });
     if (g === 'slots') s.forEach((x, i) => { if (x.left && !(old?.[i].left > x.left - 1 && old[i].by === x.by && old[i].s.join() === x.s.join())) this.startReels(i, x, now - (SLOT_MS - x.left)); });
-    if (g === 'bj') { const n = (o) => (o ? o.dealer.length + Object.values(o.seats).reduce((k, x) => k + x.cards.length, 0) : 0); if (n(s) > n(old)) cue('card'); if (s.phase === 'show' && old?.phase !== 'show') this.dealt = now; this.layBj(); }
+    if (g === 'bj') { const n = (o) => (o ? o.dealer.length + Object.values(o.seats).reduce((k, x) => k + x.cards.length, 0) : 0); if (n(s) > n(old)) cue('card', TABLES.blackjack); if (s.phase === 'show' && old?.phase !== 'show') this.dealt = now; this.layBj(); }
     if (g === 'baccarat') this.layBaccarat();
-    if (g === 'crash' && s.phase === 'show' && old?.phase === 'run') cue('boom', 0.5);
+    if (g === 'crash' && s.phase === 'show' && old?.phase === 'run') cue('boom', [-14.9, CZ.z1], 0.8);
     if (ROUNDS[g] && s.phase === 'play' && old?.phase !== 'play') this[g + 'At'] = now - (ROUNDS[g].play - s.left);
-    if (ROUNDS[g] && s.phase === 'show' && old?.phase === 'play' && s.bets[this.me] && !s.won[this.me]) cue('lose', 0.7);
-    if (g === 'mines') s.forEach((x, i) => { if (x.phase === 'over' && !x.won && old?.[i].phase === 'play') cue('boom', 0.6); else if (x.open.length > (old?.[i].open.length || 0)) cue('chip', 0.8); });
+    if (near && ROUNDS[g] && s.phase === 'show' && old?.phase === 'play' && s.bets[this.me] && !s.won[this.me]) soundManager.playCasino('lose', 0.7);
+    if (g === 'mines') s.forEach((x, i) => { if (x.phase === 'over' && !x.won && old?.[i].phase === 'play') cue('boom', [CZ.x, i ? 65 : 56.6], 0.6); else if (x.open.length > (old?.[i].open.length || 0)) cue('chip', [CZ.x, i ? 65 : 56.6], 0.8); });
     this.draw(g === 'slots' ? SLOT_Z.map((_, i) => 'slot' + i) : g === 'mines' ? ['mines0', 'mines1'] : [g]);
   }
   // My coins, my things or the people changed
@@ -307,7 +310,7 @@ export class Casino {
     const win = s.phase === 'show' ? baccValue(s.out.p) - baccValue(s.out.b) : null, [text, color] = this.status('baccarat', win === null ? '' : t(win > 0 ? 'Player wins' : win < 0 ? 'Banker wins' : 'Tie'));
     const b = (k, title, sub, x, on) => this.spot('baccarat', k, { title: t(title), sub, x, y: 2.06, w: 2.35, h: 0.9, on });
     return [...this.head(t('BACCARAT'), text, W, color), { art: (g) => { drawCards(g, P, 0.3, 0.72, 0.8, 2.6); drawCards(g, B, 4.5, 0.72, 0.8, 2.6); if (P.length) label(g, String(baccValue(P)), 3.2, 1.28, 0.6, win > 0 ? GREEN : '#fff'); if (B.length) label(g, String(baccValue(B)), 4.15, 1.28, 0.6, win < 0 ? GREEN : '#fff'); label(g, ':', 3.68, 1.25, 0.5, MUTE); } },
-      b('player', 'PLAYER', '×2', 0.2, win > 0), b('tie', 'TIE', '×9', 2.63, win === 0), b('banker', 'BANKER', '×1.95', 5.06, win < 0), ...this.foot('baccarat', 3.1, W, sum(s.bets[this.me]))];
+      b('player', 'PLAYER', '×2', 0.2, win > 0), b('tie', 'TIE', '×10', 2.63, win === 0), b('banker', 'BANKER', '×1.95', 5.06, win < 0), ...this.foot('baccarat', 3.1, W, sum(s.bets[this.me]))];
   }
 
   draw_bj() {
@@ -548,17 +551,17 @@ export class Casino {
   }
 
   turnThings(now, delta) {
-    const s = this.s, tick = (k, n, v = 0.8) => { if (this['n' + k] !== n) { this['n' + k] = n; soundManager.playCasino('tick', v); } };
+    const s = this.s, tick = (k, n, at, v = 0.8) => { if (this['n' + k] !== n) { this['n' + k] = n; this.hear('tick', at, v); } };
     // roulette: the wheel always turns slowly, the ball runs against it
     this.spinner.rotation.y += delta * 0.7;
     if (s.roulette) {
       const { phase, out } = s.roulette, k = phase === 'play' ? (now - this.rouletteAt) / (ROUNDS.roulette.play - 700) : 1;
       this.ball.visible = out !== null && out !== undefined;
-      if (this.ball.visible) { const e = ease(k), a = POCKETS.indexOf(out) / 37 * PI2 - this.spinner.rotation.y - (1 - e) * PI2 * 7, fall = Math.min(1, Math.max(0, (k - 0.62) / 0.38)), r = 0.95 - fall * 0.27; this.ball.position.set(Math.sin(a) * r, 0.14 + (k > 0.62 && k < 1 ? Math.abs(Math.sin(k * 60)) * 0.06 * (1 - fall) : 0) - fall * 0.015, -Math.cos(a) * r); if (k < 1) tick('ball', Math.floor(a * 3), 0.35); }
+      if (this.ball.visible) { const e = ease(k), a = POCKETS.indexOf(out) / 37 * PI2 - this.spinner.rotation.y - (1 - e) * PI2 * 7, fall = Math.min(1, Math.max(0, (k - 0.62) / 0.38)), r = 0.95 - fall * 0.27; this.ball.position.set(Math.sin(a) * r, 0.14 + (k > 0.62 && k < 1 ? Math.abs(Math.sin(k * 60)) * 0.06 * (1 - fall) : 0) - fall * 0.015, -Math.cos(a) * r); if (k < 1) tick('ball', Math.floor(a * 3), TABLES.roulette, 0.5); }
     }
     if (s.wheel) {
       const { phase, out } = s.wheel, k = phase === 'play' ? (now - this.wheelAt) / (ROUNDS.wheel.play - 500) : 1;
-      if (out !== null && out !== undefined) { const a = out / 50 * PI2 + PI2 * 5 * ease(k) - PI2 * 5; this.lucky.rotation.z = a; if (k < 1) tick('field', Math.floor(a / PI2 * 50)); }
+      if (out !== null && out !== undefined) { const a = out / 50 * PI2 + PI2 * 5 * ease(k) - PI2 * 5; this.lucky.rotation.z = a; if (k < 1) tick('field', Math.floor(a / PI2 * 50), [11.2, CZ.z1]); }
     }
     if (s.dice?.out) {
       const k = s.dice.phase === 'play' ? Math.min(1, (now - this.diceAt) / (ROUNDS.dice.play - 600)) : 1;
@@ -569,13 +572,13 @@ export class Casino {
       });
     }
     if (s.duel) { const k = s.duel.phase === 'flip' ? Math.min(1, 1 - this.left('duel') / 3600) : 1, flat = s.duel.phase === 'open' || s.duel.phase === 'idle' ? 0 : s.duel.out; this.coin.rotation.x = (flat ? Math.PI : 0) + ease(k) * PI2 * 7; this.coin.position.y = 1.09 + Math.sin(Math.min(1, k * 1.1) * Math.PI) * 1.6 * (k < 0.91 ? 1 : 0); }
-    this.reels.forEach((row) => row.forEach((m) => { if (!m.at) return; const k = (now - m.at) / m.ms; if (k >= 1) { m.rotation.z = m.to; m.at = 0; soundManager.playCasino('reel', 0.5); } else m.rotation.z = m.from + (m.to - m.from) * (k < 0.8 ? k * 1.12 : 0.896 + 0.104 * ease((k - 0.8) / 0.2)); }));
-    if (s.bj?.phase === 'show') { const n = 2 + Math.floor(Math.max(0, now - this.dealt - 300) / 700); if (n !== this.bjN) { this.bjN = n; this.layBj(n); if (n > 2 && n <= s.bj.dealer.length) soundManager.playCasino('card'); } } else this.bjN = 0;
-    if (s.baccarat?.phase === 'play') { const n = Math.floor(this.since('baccarat') / 750); if (n !== this.bacN) { this.bacN = n; this.layBaccarat(); if (n < s.baccarat.out.p.length + s.baccarat.out.b.length) soundManager.playCasino('card'); } }
+    this.reels.forEach((row) => row.forEach((m) => { if (!m.at) return; const k = (now - m.at) / m.ms; if (k >= 1) { m.rotation.z = m.to; m.at = 0; { m.getWorldPosition(_a); this.hear('reel', [_a.x, _a.z], 0.6); } } else m.rotation.z = m.from + (m.to - m.from) * (k < 0.8 ? k * 1.12 : 0.896 + 0.104 * ease((k - 0.8) / 0.2)); }));
+    if (s.bj?.phase === 'show') { const n = 2 + Math.floor(Math.max(0, now - this.dealt - 300) / 700); if (n !== this.bjN) { this.bjN = n; this.layBj(n); if (n > 2 && n <= s.bj.dealer.length) this.hear('card', TABLES.blackjack); } } else this.bjN = 0;
+    if (s.baccarat?.phase === 'play') { const n = Math.floor(this.since('baccarat') / 750); if (n !== this.bacN) { this.bacN = n; this.layBaccarat(); if (n < s.baccarat.out.p.length + s.baccarat.out.b.length) this.hear('card', TABLES.baccarat); } }
     const turn = now * 0.0006;
     this.model.pose(LOOK.x, 0.3, LOOK.z, turn, 0, delta);
     this.gunSpin.rotation.y = -turn * 1.3;
-    if (s.case?.item && this.left('case') > 0) tick('case', Math.floor(42 * ease(Math.min(1, (1 - this.left('case') / CASE_MS) * 1.08))), 1.2);
+    if (s.case?.item && this.left('case') > 0) tick('case', Math.floor(42 * ease(Math.min(1, (1 - this.left('case') / CASE_MS) * 1.08))), [CZ.x, 46.5], 0.9);
   }
 
   dispose() {

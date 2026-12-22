@@ -223,7 +223,7 @@ export class WeaponController {
   warm() {
     this.muzzleFlash.visible = true;
     this.muzzleFlash.scale.setScalar(1e-4);
-    this.flashTimer = 0.04;
+    this.flashTimer = 0.35; // a frame counts 0.1 s at most: drawn at least twice, however long loading took
   }
 
   executeBulletHit() {

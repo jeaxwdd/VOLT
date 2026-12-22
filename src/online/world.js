@@ -3,6 +3,7 @@
 // their shading baked in too.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mapImage, loadPictures } from './mapPictures.js';
 import { MODES, MAPS, SIZES, BOTS, SKILLS, LEVELS, mapsFor } from '../../shared/maps.mjs';
 import { LOBBY, HALL, SIDES, BOOTHS, DRILLS, COURSES, ACCENT, DOOR_Z, PLANTS, laneMap, targetX } from '../../shared/freeroom.mjs';
 import { Board, Pointer } from './boards.js';
@@ -413,6 +414,14 @@ export class World {
     }
   }
 
+  // Pink edges around the platforms of a course where friends can push each other. Only looks
+  edges(map) {
+    return (map.path || []).filter(p => p.push).flatMap(({ box: b }) => {
+      const e = { y0: b.y1, y1: b.y1 + 0.05, c: 0xff4fa3, glow: true }, w = 0.14;
+      return [{ ...e, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z0 + w }, { ...e, x0: b.x0, x1: b.x1, z0: b.z1 - w, z1: b.z1 }, { ...e, x0: b.x0, x1: b.x0 + w, z0: b.z0 + w, z1: b.z1 - w }, { ...e, x0: b.x1 - w, x1: b.x1, z0: b.z0 + w, z1: b.z1 - w }];
+    });
+  }
+
   add(boxes) {
     return [[boxes.filter(b => !b.glass), this.mat], [boxes.filter(b => b.glass), this.glassMat]].filter(([list]) => list.length).map(([list, mat]) => {
       const m = new THREE.Mesh(boxesGeometry(list), mat);
@@ -431,7 +440,7 @@ export class World {
     this.drop(this.meshes);
     this.drop(this.casinoMeshes);
     this.drop(this.arcadeMeshes);
-    this.meshes = this.add(map.draw || map.boxes);
+    this.meshes = this.add([...(map.draw || map.boxes), ...this.edges(map)]);
     this.casinoMeshes = free ? this.add(map.casino) : [];
     this.arcadeMeshes = free ? this.add(map.arcade) : [];
     this.seen = '';
@@ -464,7 +473,7 @@ export class World {
       const map = laneMap(side, lanes[side].map, lanes[side].level);
       if (this.lanes[side]?.map === map) return false;
       this.drop(this.lanes[side]?.meshes);
-      this.lanes[side] = { map, meshes: this.add(map.boxes) };
+      this.lanes[side] = { map, meshes: this.add([...map.boxes, ...this.edges(map)]) };
       for (const m of this.lanes[side].meshes) m.visible = this.hallOn !== false;
       return true;
     });
@@ -501,6 +510,15 @@ export class World {
 
   clearTargets() { for (const i of [...this.targets.keys()]) this.removeTarget(i); }
 
+  // Draws everything once, also what is behind you. Pictures and figures go to the graphics card
+  // when they are first drawn: turning around in the hall for the first time froze for 60 ms
+  preload(renderer, camera) {
+    const culled = [];
+    this.scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    renderer.render(this.scene, camera);
+    for (const o of culled) o.frustumCulled = true;
+  }
+
   // Moving targets, and the sky stays where the player is
   update(now, camera) {
     for (const t of this.targets.values()) if (t.move) t.mesh.position.x = targetX(t, (now - t.born) / 1000);
@@ -517,6 +535,7 @@ export class World {
 
   // ---------- boards ----------
   buildBoards() {
+    loadPictures();
     const s = this.hall, board = (...a) => new Board(s, ...a), { x: X, z: Z } = HALL;
     this.stage = board(0, 4.85, Z - 0.1, 37.8, 8.6, 'n', 80, 0.76);
     // big signs above the windows, and where you choose: next to the door, in front of you
@@ -612,7 +631,7 @@ export class World {
       : vote ? { title: t(mine ? 'YOU ARE READY' : 'SHOOT TO BE READY'), sub: t('{0} of {1} ready', ready.length, Math.floor(count / 2) + 1), fill: mine ? '#1f6b46' : '#f0c24a', ink: mine ? '#ffffff' : '#1d1604', action: { t: 'ready' } }
         : isHost ? { title: t('START THE MATCH'), sub: t('takes everybody along'), fill: '#f0c24a', ink: '#1d1604', action: { t: 'ready' } }
           : { title: t('{0} starts the matches', host), off: true };
-    const maps = mapsFor(room.mode), many = maps.length > 12;
+    const maps = mapsFor(room.mode), many = maps.length > 12, pic = (id) => (mapImage(id) ? id : undefined);
     const items = [
       { text: t('MATCHES'), x: 0.5, y: 0.55, w: 9, size: 0.66 },
       { text: vote ? t('Everybody votes') : isHost ? t('Only you can change this board') : t('Only {0} can change this board', host), x: 10, y: 0.6, w: 17.8, size: 0.38, align: 'center', color: '#f0c24a' },
@@ -622,17 +641,18 @@ export class World {
         const m = MODES[id], few = count + (m.pvp ? +room.bots : 0) < m.min;
         return { ...choice('mode', 'vm', id, t(m.name), room.mode), off: few, sub: few ? t('Needs {0} players or bots', m.min) : '' };
       }),
-      ...cells(maps, 24.35, 1.72, many ? 3.18 : 4.28, many ? 0.95 : 1.24, many ? 4 : 3, (m) => choice('map', 'vp', m.id, t(m.name), room.map)),
+      ...cells(maps, 24.35, 1.72, many ? 2.52 : 3.18, many ? 1.22 : 1.66, many ? 5 : 4, (m) => ({ ...choice('map', 'vp', m.id, t(m.name), room.map), pic: pic(m.id) })),
       // in the middle: what will be played
-      { text: t(mode.name) + (mode.versus ? ` ${room.size}` : ''), x: 13.9, y: 1.95, w: 9.9, size: 0.86, align: 'center' },
-      { text: t(mode.desc), x: 13.9, y: 2.72, w: 9.9, size: 0.33, align: 'center', color: '#aab1bf', wrap: true },
-      { text: t(map.name) + (mode.course ? `, ${t(LEVELS[room.level].name)}` : ''), x: 13.9, y: 3.78, w: 9.9, size: 0.56, align: 'center', color: '#f0c24a' },
-      { x: 14.3, y: 4.35, w: 9.1, h: 1.55, center: true, ...go }
+      ...(pic(map.id) ? [{ x: 14.3, y: 1.15, w: 9.1, h: 3.1, pic: map.id, bar: 1.5 }] : []),
+      { text: t(mode.name) + (mode.versus ? ` ${room.size}` : ''), x: 14.6, y: 3.42, w: 8.5, size: 0.62 },
+      { text: t(mode.desc), x: 14.3, y: 4.5, w: 9.1, size: 0.29, align: 'center', color: '#aab1bf' },
+      { text: t(map.name) + (mode.course ? `, ${t(LEVELS[room.level].name)}` : ''), x: 14.6, y: 3.95, w: 8.5, size: 0.44, color: '#f0c24a' },
+      { x: 14.3, y: 4.78, w: 9.1, h: 1.25, center: true, ...go }
     ];
     // everybody chooses the own team, or only to watch
     if (mode.pvp) [['RED', '#8f3a34'], ['BLUE', '#2f5796'], ['WATCH', '#444b58']].forEach(([title, fill], i) => {
       const id = i + 1;
-      if (id === 3 || (mode.teams && !mode.coop)) items.push({ x: 14.3 + i * 3.07, y: 6.05, w: 2.96, h: 0.8, title: t(title), center: true, on: me?.side === id, accent: '#ffffff', fill: me?.side === id ? '' : fill, votes: voters('side', id), action: { t: 'side', id } });
+      if (id === 3 || (mode.teams && !mode.coop)) items.push({ x: 14.3 + i * 3.07, y: 6.18, w: 2.96, h: 0.8, title: t(title), center: true, on: me?.side === id, accent: '#ffffff', fill: me?.side === id ? '' : fill, votes: voters('side', id), action: { t: 'side', id } });
     });
     const row = (title, list, x, w, make) => [label(title, x, 7.28, 12), ...cells(list, x, 7.52, w, 0.82, 20, make)];
     if (mode.versus) items.push(...row(t('HOW MANY AGAINST HOW MANY'), SIZES, 0.45, 1.55, (id) => ({ ...choice('size', 'vs', id, id, room.size), center: true })));

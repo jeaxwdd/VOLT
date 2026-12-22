@@ -1,11 +1,11 @@
-// Every game must be fair: what comes back on average stays between 80 and 99 percent, and money never appears from nowhere.
+// Every game must be fair: what comes back on average stays between 94 and 99 percent, and money never appears from nowhere.
 import assert from 'node:assert';
 import * as C from '../shared/casino.mjs';
 import { LOBBY, zoneOf } from '../shared/freeroom.mjs';
 import { newBody, stepPlayer, blocked } from '../shared/physics.mjs';
 
 const N = 400000, show = (name, v) => console.log(`${name}: ${(v * 100).toFixed(1)} %`);
-const fair = (name, v, lo = 0.88, hi = 0.99) => { show(name, v); assert(v > lo && v < hi, `${name} returns ${v}`); };
+const fair = (name, v, lo = 0.945, hi = 0.99) => { show(name, v); assert(v > lo && v < hi, `${name} returns ${v}`); };
 // exact where that is easy
 for (const k of ['red', 'odd', 'low', 'd2', 'c3', 'n0', 'n17']) assert(Math.abs([...Array(37).keys()].reduce((s, n) => s + C.ROUNDS.roulette.pay(k, n), 0) / 37 - 36 / 37) < 1e-9, k);
 assert(C.FIELDS.length === 50 && new Set(C.POCKETS).size === 37);
@@ -19,10 +19,12 @@ assert(Math.abs(C.HORSES.reduce((s, h) => s + h.p, 0) - 1) < 1e-9);
 { const b = [1, 12, 66, 220, 495, 792, 924, 792, 495, 220, 66, 12, 1]; fair('plinko', C.PLINKO.reduce((s, m, i) => s + m * b[i] / 4096, 0)); }
 // played
 const mean = (f, n = N) => { let s = 0; for (let i = 0; i < n; i++) s += f(); return s / n; };
-fair('slots', mean(() => C.spinSlots().pay, 3e6), 0.88, 0.99);
-for (const x of [1.5, 3]) fair(`crash, out at ${x}`, mean(() => (C.crashPoint() >= x ? x : 0)), 0.94, 0.99);
-for (const k of ['player', 'banker', 'tie']) { let s = 0; for (let i = 0; i < 60000; i++) s += C.ROUNDS.baccarat.pay(k, C.ROUNDS.baccarat.draw(Math.random)); fair(`baccarat ${k}`, s / 60000, 0.8, 1.01); }
-for (const m of C.MINES) for (const open of [1, 4]) { let p = 1; for (let i = 0; i < open; i++) p *= (25 - m - i) / (25 - i); fair(`mines ${m}, ${open} open`, p * C.minesPay(m, open), 0.9); }
+fair('slots', mean(() => C.spinSlots().pay, 3e6), 0.95, 0.985);
+{ const hits = mean(() => (C.spinSlots().pay > 0 ? 1 : 0)); show('slots, spins that pay', hits); assert(hits > 0.37 && hits < 0.42); }
+for (const x of [1.1, 1.5, 3, 10]) fair(`crash, out at ${x}`, mean(() => (C.crashPoint() >= x ? x : 0), 2e6), 0.975, 1);
+assert(C.crashPoint(() => 0) === 1 && C.crashPoint(() => 0.99999999) === 100);
+for (const k of ['player', 'banker', 'tie']) { let s = 0; for (let i = 0; i < 60000; i++) s += C.ROUNDS.baccarat.pay(k, C.ROUNDS.baccarat.draw(Math.random)); fair(`baccarat ${k}`, s / 60000, k === 'tie' ? 0.9 : 0.96, 1.01); }
+for (const m of C.MINES) for (const open of [1, 4]) { let p = 1; for (let i = 0; i < open; i++) p *= (25 - m - i) / (25 - i); fair(`mines ${m}, ${open} open`, p * C.minesPay(m, open), 0.95); }
 { // the horse that wins is in front at the end, nobody runs backwards much
   for (let k = 0; k < 200; k++) { const o = C.ROUNDS.horses.draw(Math.random), end = C.HORSES.map((_, i) => C.horseAt(o, i, 1)); assert(end.indexOf(Math.max(...end)) === o.order[0] && Math.max(...end) <= 1.001); }
 }

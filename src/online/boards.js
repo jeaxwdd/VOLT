@@ -1,6 +1,7 @@
 // Boards on the walls of the Free Room. One board is one picture and one draw call,
 // however many buttons are on it. Sizes and places on a board are in metres.
 import * as THREE from 'three';
+import { mapImage } from './mapPictures.js';
 
 export const FONT = "Bahnschrift, 'Segoe UI', sans-serif";
 // Direction a board faces -> rotation, and which way is "right" for somebody reading it
@@ -73,8 +74,29 @@ export class Board {
     g.fillText(line.trim(), x, y);
   }
 
-  // { x, y, w, h, title, sub, on, off, fill, ink, center, votes, bet, action }
+  // A picture that fills its place, darker below where the name stands
+  picture(g, i, accent) {
+    const m = mapImage(i.pic), k = Math.max(i.w / m.width, i.h / m.height), w = i.w / k, h = i.h / k, bar = Math.min(i.h * 0.5, i.bar || 0.9);
+    g.save();
+    g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, 0.13); g.clip();
+    g.drawImage(m, (m.width - w) / 2, (m.height - h) / 2, w, h, i.x, i.y, i.w, i.h);
+    const shade = g.createLinearGradient(0, i.y + i.h - bar, 0, i.y + i.h);
+    shade.addColorStop(0, 'rgba(10,12,16,0)'); shade.addColorStop(0.55, 'rgba(10,12,16,0.72)'); shade.addColorStop(1, 'rgba(10,12,16,0.92)');
+    g.fillStyle = shade; g.fillRect(i.x, i.y + i.h - bar, i.w, bar);
+    g.restore();
+    g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, 0.13);
+    g.lineWidth = i.on ? 0.09 : 0.02; g.strokeStyle = i.on ? accent : '#3a414e'; g.stroke();
+    if (i.title) {
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = i.on ? accent : '#ffffff';
+      this.fit(g, i.title, 600, 0.34, i.w - 0.3);
+      g.fillText(i.title, i.x + 0.15, i.y + i.h - 0.24);
+    }
+    (i.votes || []).forEach((c, n) => { g.fillStyle = c; g.beginPath(); g.arc(i.x + i.w - 0.22 - n * 0.27, i.y + 0.22, 0.1, 0, 7); g.fill(); g.lineWidth = 0.025; g.strokeStyle = '#101318'; g.stroke(); });
+  }
+
+  // { x, y, w, h, title, sub, on, off, fill, ink, center, votes, bet, pic, action }
   button(g, i, accent) {
+    if (i.pic) return this.picture(g, i, accent);
     g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, Math.min(0.13, i.h * 0.28));
     const shade = g.createLinearGradient(0, i.y, 0, i.y + i.h);
     shade.addColorStop(0, i.fill || (i.on ? accent + '55' : '#2b313c')); shade.addColorStop(1, i.fill || (i.on ? accent + '2e' : '#222731'));

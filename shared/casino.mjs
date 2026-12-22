@@ -2,7 +2,7 @@
 // Rules, odds, things to buy and the building. Used by the room (server) and by the game.
 import { box } from './maps.mjs';
 
-export const START_COINS = 1000, CHIPS = [10, 50, 100, 500, 1000, 5000], MAX_BET = 50000, HELP = { below: 100, coins: 300, every: 120000 };
+export const START_COINS = 5000, CHIPS = [10, 50, 100, 500, 1000, 5000], MAX_BET = 50000, HELP = { below: 100, coins: 300, every: 120000 };
 // What playing the rest of the game earns
 export const PAY = { kill: 15, win: 150, match: 30, checkpoint: 2, jump: { easy: 0.7, normal: 1, hard: 1.5 }, aim: 150 };
 
@@ -45,15 +45,15 @@ const THIRDS = { d1: (n) => n > 0 && n < 13, d2: (n) => n > 12 && n < 25, d3: (n
 // Lucky wheel: 50 fields, every bet returns 96 %
 export const FIELDS = [48, 2, 4, 2, 8, 2, 4, 2, 12, 2, 4, 2, 24, 2, 4, 2, 8, 2, 4, 2, 12, 2, 4, 2, 8, 0, 2, 4, 2, 8, 2, 4, 2, 12, 2, 4, 2, 24, 2, 4, 2, 8, 2, 4, 2, 12, 2, 4, 2, 8];
 export const HORSES = [
-  { name: 'Thunder', p: 0.3, pay: 3.2 }, { name: 'Midnight', p: 0.22, pay: 4.3 }, { name: 'Sultan', p: 0.17, pay: 5.6 },
-  { name: 'Copper', p: 0.13, pay: 7.3 }, { name: 'Whisper', p: 0.11, pay: 8.6 }, { name: 'Old Boots', p: 0.07, pay: 13.6 }
+  { name: 'Thunder', p: 0.3, pay: 3.25 }, { name: 'Midnight', p: 0.22, pay: 4.45 }, { name: 'Sultan', p: 0.17, pay: 5.75 },
+  { name: 'Copper', p: 0.13, pay: 7.5 }, { name: 'Whisper', p: 0.11, pay: 8.9 }, { name: 'Old Boots', p: 0.07, pay: 14 }
 ];
 // Where a horse is (0-1) at time k (0-1). The winner arrives first, the rest close behind
 export function horseAt(out, i, k) {
   const place = out.order.indexOf(i), w = out.seed + i * 2.7, end = 1 - place * 0.035 - (place ? 0.012 : 0);
   return Math.max(0, end * k + (Math.sin(k * 5 + w) - Math.sin(w) * (1 - k) - Math.sin(5 + w) * k) * 0.045 * Math.sin(Math.PI * k));
 }
-const DICE = { under: [(s) => s < 7, 2.3], seven: [(s) => s === 7, 5.8], over: [(s) => s > 7, 2.3], double: [(s, a, b) => a === b, 5.8], two: [(s) => s === 2, 34], twelve: [(s) => s === 12, 34] };
+const DICE = { under: [(s) => s < 7, 2.35], seven: [(s) => s === 7, 5.9], over: [(s) => s > 7, 2.35], double: [(s, a, b) => a === b, 5.9], two: [(s) => s === 2, 35], twelve: [(s) => s === 12, 35] };
 
 export const ROUNDS = {
   roulette: {
@@ -75,7 +75,7 @@ export const ROUNDS = {
   dice: { name: 'Dice', open: 12000, play: 2800, show: 3500, ok: (k) => Object.hasOwn(DICE, k), draw: (r) => [1 + Math.floor(r() * 6), 1 + Math.floor(r() * 6)], pay: (k, [a, b]) => (DICE[k][0](a + b, a, b) ? DICE[k][1] : 0) },
   baccarat: {
     name: 'Baccarat', open: 14000, play: 4500, show: 5000, ok: (k) => ['player', 'banker', 'tie'].includes(k), draw: baccarat,
-    pay: (k, o) => { const d = bacc(o.p) - bacc(o.b); return k === 'tie' ? (d ? 0 : 9) : !d ? 1 : k === 'player' ? (d > 0 ? 2 : 0) : d < 0 ? 1.95 : 0; }
+    pay: (k, o) => { const d = bacc(o.p) - bacc(o.b); return k === 'tie' ? (d ? 0 : 10) : !d ? 1 : k === 'player' ? (d > 0 ? 2 : 0) : d < 0 ? 1.95 : 0; }
   }
 };
 export const DICE_PAY = Object.fromEntries(Object.entries(DICE).map(([k, v]) => [k, v[1]]));
@@ -83,22 +83,25 @@ export const DICE_PAY = Object.fromEntries(Object.entries(DICE).map(([k, v]) => 
 // ---------- slot machines ----------
 export const SYMBOLS = ['🍒', '🍋', '🔔', '⭐', '💎', '7'];
 export const STRIP = [0, 1, 2, 0, 3, 1, 5, 0, 2, 1, 4, 3]; // what is painted on a reel
-const WEIGHT = [30, 26, 18, 13, 8, 5], TRIPLE = [6, 10, 20, 45, 120, 400];
+const WEIGHT = [30, 26, 18, 13, 8, 5], TRIPLE = [5, 8, 16, 35, 100, 300];
 export const SLOT_PAYS = TRIPLE;
+// Four spins in ten pay something: three of a kind, two cherries, or the bet back for two lemons
 export function spinSlots(random = Math.random) {
   const one = () => { let x = random() * 100, i = 0; while ((x -= WEIGHT[i]) >= 0 && i < 5) i++; return i; };
-  const s = [one(), one(), one()], cherries = s.filter(v => v === 0).length;
-  return { s, pay: s[0] === s[1] && s[1] === s[2] ? TRIPLE[s[0]] : cherries === 2 ? 1.5 : 0 };
+  const s = [one(), one(), one()], two = (k) => s.filter(v => v === k).length === 2;
+  return { s, pay: s[0] === s[1] && s[1] === s[2] ? TRIPLE[s[0]] : two(0) ? 1.5 : two(1) ? 1 : 0 };
 }
 export const SLOT_MS = 2900;
 
 // ---------- crash, plinko, mines ----------
-export const crashPoint = (random = Math.random) => Math.max(1, Math.floor(97 / (1 - random())) / 100);
+// Getting out at x is worth 99% of the bet for every x: no moment to leave is better than another.
+// It never flies past 100, or one lucky round would make every other game pointless
+export const crashPoint = (random = Math.random) => Math.min(100, Math.max(1, Math.floor(99 / (1 - random())) / 100));
 export const crashAt = (ms) => Math.floor(Math.exp(ms * 0.00011) * 100) / 100;
 export const crashTime = (x) => Math.log(x) / 0.00011;
 export const PLINKO = [26, 9, 4, 2, 1.1, 0.6, 0.3, 0.6, 1.1, 2, 4, 9, 26], PLINKO_STEP = 190;
 export const MINES = [3, 5, 10];
-export const minesPay = (mines, open) => { let m = 0.97; for (let i = 0; i < open; i++) m *= (25 - i) / (25 - mines - i); return Math.floor(m * 100) / 100; };
+export const minesPay = (mines, open) => { let m = 0.98; for (let i = 0; i < open; i++) m *= (25 - i) / (25 - mines - i); return Math.floor(m * 100) / 100; };
 
 // ---------- things to buy ----------
 export const RARITY = [{ name: 'Common', color: '#8fa3bf' }, { name: 'Rare', color: '#4b8bff' }, { name: 'Epic', color: '#b05cff' }, { name: 'Legendary', color: '#f5b93a' }];

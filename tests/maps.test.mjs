@@ -1,10 +1,12 @@
 // Every spawn must be free and supported, every parkour jump must be makeable.
 import assert from 'node:assert';
+import { existsSync } from 'node:fs';
 import { MAPS, MODES, LEVELS, mapsFor, courseMap } from '../shared/maps.mjs';
 import { LOBBY, COURSES, SIDES, DOOR_Z, HALL, laneMap, zoneOf, inStart, BOOTHS, DRILLS, newTarget } from '../shared/freeroom.mjs';
 import { newBody, stepPlayer, blocked, rayWorld, rayBox, hitbox, TICK, PLAYER } from '../shared/physics.mjs';
 
 const idle = { x: 0, z: 0 };
+for (const id in MAPS) assert(existsSync(new URL(`../src/assets/maps/${id}.webp`, import.meta.url)), `${id} has no picture for the map choice`);
 for (const m of [...Object.values(MAPS), LOBBY]) {
   m.spawns.forEach(([x, y, z], i) => {
     assert(!blocked(m.boxes, x, y + 0.01, z), `${m.id} spawn ${i} is inside a box`);
@@ -26,7 +28,7 @@ for (const id of Object.keys(MODES)) assert(mapsFor(id).length >= 2 && mapsFor(i
 
 // Bot: run every parkour course, jumping at the platform edge
 const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
-for (const id of COURSES) for (const level in LEVELS) {
+for (const id of COURSES) for (const level in LEVELS) for (const bhop of [false, true]) {
   const m = courseMap(id, level);
   const p = newBody(...m.spawns[1].slice(0, 3));
   let time = 0;
@@ -49,7 +51,7 @@ for (const id of COURSES) for (const level in LEVELS) {
       const sp = Math.min(6.6, d * 5), ex = (d ? dx / d * sp : 0) - p.vx, ez = (d ? dz / d * sp : 0) - p.vz;
       const near = p.ground ? d < 1 : d < 2.5, e = Math.hypot(ex, ez);
       const wx = near ? ex : dx, wz = near ? ez : dz, wl = near ? Math.max(1, e) : d || 1;
-      stepPlayer(p, { x: wx / wl, z: wz / wl, pressed: go || !!stuck }, boxes);
+      stepPlayer(p, { x: wx / wl, z: wz / wl, pressed: go || !!stuck, bhop }, boxes);
       time += TICK;
       if (p.touched === to || (m.path[i].pad && p.vy > 9 && Math.abs(p.x - cx) < 2 && Math.abs(p.z - cz) < 2)) ok = true;
       if (p.y < m.killY) break;
@@ -62,7 +64,7 @@ for (const id of COURSES) for (const level in LEVELS) {
     const over = A.x0 < B.x1 && A.x1 > B.x0 && A.z0 < B.z1 && A.z1 > B.z0;
     assert(!over || Math.abs(A.y1 - B.y1) > PLAYER.height + 1.9, `${m.id}: platforms overlap at step ${i}`);
   }
-  console.log(`${m.id} ${level}: ${m.path.length - 1} jumps, ${m.checkpoints.length} checkpoints, bot ${time.toFixed(1)} s`);
+  console.log(`${m.id} ${level}${bhop ? ' bhop' : ''}: ${m.path.length - 1} jumps, ${m.checkpoints.length} checkpoints, bot ${time.toFixed(1)} s`);
 }
 
 // Free Room: every course can be walked to from the hall and stays outside of it

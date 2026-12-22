@@ -2,7 +2,7 @@
 // Nothing you do waits for the network: movement, aim, shots and hitmarkers are
 // instant and the server only confirms health and score.
 import * as THREE from 'three';
-import { MODES, MAPS, courseMap } from '../../shared/maps.mjs';
+import { MODES, MAPS, courseMap, PUSH, canPush, pushSpot } from '../../shared/maps.mjs';
 import { LOBBY, SIDES, zoneOf, inStart, spotIn } from '../../shared/freeroom.mjs';
 import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../../shared/physics.mjs';
 import { settingsManager } from '../core/SettingsManager.js';
@@ -78,6 +78,7 @@ class OnlineGame {
     this.gates = new Gates(this);
     this.arcade = new Arcade(this);
     this.world.more = [...this.casino.boards, ...this.arcade.boards];
+    this.fresh = true;              // something was never drawn yet, see World.preload
     this.remotes = new Map();       // id -> { rig, buf, offset, jitter }
     this.keys = new Set();
     this.body = newBody();
@@ -194,6 +195,16 @@ class OnlineGame {
         }
         return;
       }
+      case 'push': {
+        const who = this.player(m.by), r = this.remotes.get(m.id === this.id ? m.by : m.id);
+        if (m.id === this.id) {
+          const b = this.body;
+          Object.assign(b, { vx: m.x * PUSH.speed, vz: m.z * PUSH.speed, vy: PUSH.up, ground: false, coyote: 0, boosted: true }); // steer against it
+          this.hud.big('', tr('{0} pushed you', who?.name), 1200);
+        }
+        if (m.id === this.id || m.by === this.id || (r && r.rig.last.distanceTo(this.app.camera.position) < 15)) soundManager.playPush();
+        return;
+      }
       case 'back': // the connection was gone for a moment: continue where the others last saw us
         this.life = m.life;
         this.teleport(...m.p, this.app.cameraYaw, this.app.cameraPitch);
@@ -222,11 +233,10 @@ class OnlineGame {
   onPose(id, c, p, now) {
     const r = this.remotes.get(id);
     if (!r) return;
-    const late = now - c;
+    const late = now - c, last = r.buf.at(-1);
     r.offset = Math.min(r.offset + 0.01, late);           // fastest trip seen, forgetting slowly
+    if (last && c <= last.t) return;                      // overtaken by a newer one: not needed, and no reason to wait longer
     r.jitter = Math.max(r.jitter * 0.98, late - r.offset);
-    const last = r.buf.at(-1);
-    if (last && c <= last.t) return;
     // Standing still sends fewer packets: do not stretch the first step over that gap
     if (last && c - last.t > 50) r.buf.push({ t: c - 16, p: last.p });
     r.buf.push({ t: c, p });
@@ -365,11 +375,33 @@ class OnlineGame {
   trigger() {
     this.freshTrigger = true;
     if (this.watching) this.nextFollow();
-    if (this.app.isPaused || !this.free) return;
+    if (this.app.isPaused) return;
+    if (this.course) return this.shove();
+    if (!this.free) return;
     if (this.zone === 'casino') this.press(); // no guns in here, a click presses the button
     else if (this.zone === 'arcade') { if (this.aimed?.item && !this.arcade.seat) this.press(); else this.arcade.down(); }
   }
   release() { this.arcade.letGo(); }
+
+  // Whoever I could push right now: on the same pushing place, close and in front of me
+  shoveTarget() {
+    const b = this.body, me = [b.x, b.y, b.z], map = this.course;
+    if (!map || this.follow || this.spec || !pushSpot(map, me)) return 0;
+    const sin = -Math.sin(this.app.cameraYaw), cos = -Math.cos(this.app.cameraYaw);
+    let best = 0, near = PUSH.reach;
+    for (const [id, r] of this.remotes) {
+      if (!r.rig.root.visible) continue;
+      const p = r.rig.last, dx = p.x - b.x, dz = p.z - b.z, far = Math.hypot(dx, dz);
+      if (far < near && dx * sin + dz * cos > far * 0.3 && canPush(map, me, [p.x, p.y, p.z])) { best = id; near = far; }
+    }
+    return best;
+  }
+  shove() {
+    const now = performance.now(), id = this.shoveTarget();
+    if (!id || now - (this.shovedAt || 0) < PUSH.every) return;
+    this.shovedAt = now;
+    this.send({ t: 'push', id });
+  }
 
   // The button under the crosshair
   press(item = this.aimed?.item) {
@@ -462,7 +494,8 @@ class OnlineGame {
 
     const end = _b.copy(d).multiplyScalar(best).add(o).clone();
     if (settingsManager.get('bulletTracers')) ps.createTracer(muzzle, end, worn('trail')?.c);
-    this.send({ t: 'shoot', e: [r3(end.x), r3(end.y), r3(end.z)], w: this.app.weaponController.currentWeaponId });
+    this.send({ t: 'shoot', e: [r3(end.x), r3(end.y), r3(end.z)], w: this.app.weaponController.currentWeaponId },
+      !this.room.booths.some(b => b.by === this.id)); // only looks, except at a range, where shots are counted
 
     if (hit?.r) {
       const p = this.player(hit.id);
@@ -523,6 +556,7 @@ class OnlineGame {
       if (e.code === 'KeyF') { this.nextFollow(); return true; }
       if (e.code === 'KeyE') {
         if (this.follow) this.goTo(this.zoneOf(this.follow)); // join whoever you are watching
+        else if (this.course) this.shove();
         else this.press();
         return true;
       }
@@ -530,6 +564,7 @@ class OnlineGame {
       if (e.code === 'KeyT') { if (this.course) this.goTo(this.zone); return true; }
     }
     if (e.code === 'KeyF' && this.watching) { this.nextFollow(); return true; }
+    if (e.code === 'KeyE' && this.course) { this.shove(); return true; }
     if (e.code === 'KeyT') { this.send({ t: 'restart' }); return true; }
     if (e.code === 'KeyC') return true; // no infinite-ammo switch online
     const vote = { Digit1: 'again', Digit2: 'next', Digit3: 'lobby' }[e.code];
@@ -571,7 +606,8 @@ class OnlineGame {
       const len = Math.hypot(f, s) || 1;
       const input = frozen || this.follow || this.arcade.busy ? { x: 0, z: 0 } : {
         x: (-sin * f + cos * s) / len, z: (-cos * f - sin * s) / len,
-        jump: act && k.has('Space'), pressed: this.jumpPressed && act, walk: k.has('ShiftLeft')
+        jump: act && k.has('Space'), pressed: this.jumpPressed && act, walk: k.has('ShiftLeft'),
+        strafe: !f && !!s, bhop: !this.pvp
       };
       this.jumpPressed = false;
       this.acc += delta;
@@ -613,6 +649,7 @@ class OnlineGame {
     app.updateCameraRotation();
     if (this.free) { this.arcade.chase(app.camera); this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
     this.hud.update(now, waiting);
+    if (this.fresh && (this.boardsAt || !this.free)) { this.fresh = false; this.world.preload(app.renderer, app.camera); }
   }
 
   sendPose(now, force = false) {
@@ -683,10 +720,11 @@ class OnlineGame {
     for (const r of this.remotes.values()) {
       const buf = r.buf, root = r.rig.root;
       root.visible = !!r.show && buf.length > 0;
+      if (root.visible && !r.met) r.met = this.fresh = true;
       if (!root.visible) continue;
-      // Stay just far enough in the past to have two packets to blend: ~35 ms on a
+      // Stay just far enough in the past to have two packets to blend: ~24 ms on a
       // clean connection, more only when packets arrive unevenly
-      const want = Math.min(140, Math.max(35, 18 + r.jitter * 1.1));
+      const want = Math.min(140, Math.max(24, 18 + r.jitter * 1.1));
       r.delay = r.delay ? r.delay + (want - r.delay) * Math.min(1, delta * (want > r.delay ? 8 : 0.7)) : want;
       // Playback time never runs backwards, so nobody twitches back when the delay changes
       const t = r.t = Math.max(r.t || 0, now - r.offset - r.delay);

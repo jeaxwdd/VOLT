@@ -16,6 +16,7 @@ import { TargetManager } from './gamemodes/TargetManager.js';
 import { ScoreSystem } from './gamemodes/ScoreSystem.js';
 import { CrosshairRenderer } from './ui/CrosshairRenderer.js';
 import { wallet, worn, earn, onWallet, coins } from './core/wallet.js';
+import { ACHIEVEMENTS, DAILY_BONUS, dailyOf, finishRun, open as openTasks } from './core/tasks.js';
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
 import { MODES as ONLINE_MODES } from '../shared/maps.mjs';
@@ -366,6 +367,17 @@ class AimGameApp {
         this.toggleADS(true);
       }
     });
+
+    // Mouse wheel: next or previous gun, one per notch (a touchpad sends many small steps)
+    let wheeled = 0;
+    window.addEventListener('wheel', (e) => {
+      if (!this.isPlaying || this.isPaused || !e.deltaY || this.weaponController.disabled || document.pointerLockElement !== this.canvas) return;
+      const now = performance.now();
+      if (now - wheeled < 90) return;
+      wheeled = now;
+      const ids = Object.keys(WEAPON_DEFINITIONS), n = ids.length;
+      this.selectWeapon(ids[(ids.indexOf(this.selectedWeaponId) + Math.sign(e.deltaY) + n) % n]);
+    }, { passive: true });
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
@@ -1484,7 +1496,10 @@ class AimGameApp {
     this.statsSavedAt = performance.now();
     window.addEventListener('beforeunload', () => settingsManager.set('stats', this.stats));
     document.querySelector('.nav-btn[data-tab="profile"]')?.addEventListener('click', () => this.renderProfile());
+    document.querySelector('.nav-btn[data-tab="play"]')?.addEventListener('click', () => this.renderTasks()); // a new day may have begun
+    onLanguage(() => this.renderTasks());
     this.renderProfile();
+    this.renderTasks();
     this.updatePresence();
   }
 
@@ -1502,6 +1517,24 @@ class AimGameApp {
       settingsManager.set('stats', this.stats);
       this.renderProfile();
     }
+  }
+
+  // Daily tasks above the drills, achievements below them
+  renderTasks() {
+    const day = new Date().toLocaleDateString('sv'), s = openTasks(settingsManager.get('tasks'), day), list = dailyOf(day);
+    const card = (a, goal, pay, value, done, level = '') => `<div class="task${done ? ' done' : ''}">
+      <p>${t(a.text, goal.toLocaleString('de-DE'), t(a.drill || ''))}</p><b>${done ? '✓' : `+${coins(pay)}`}</b>
+      <i><u style="width:${Math.min(100, value / goal * 100)}%"></u></i>
+      <small>${coins(Math.min(value, goal))} / ${coins(goal)}</small><small>${level}</small></div>`;
+    document.getElementById('tasks-daily').innerHTML = list.map(d => card(d, d.goals[0], d.pay[0], s.today[d.id] || 0, s.got.includes(d.id))).join('');
+    document.getElementById('tasks-bonus').textContent = s.got.includes('all') ? t('All done. New ones tomorrow') : t('All three: {0} coins more', DAILY_BONUS);
+    let got = 0, all = 0;
+    document.getElementById('tasks-all').innerHTML = ACHIEVEMENTS.map(a => {
+      const n = s.paid[a.id] || 0, i = Math.min(n, a.goals.length - 1);
+      got += n; all += a.goals.length;
+      return card(a, a.goals[i], a.pay[i], s.best[a.id] || 0, n === a.goals.length, '★'.repeat(n) + '☆'.repeat(a.goals.length - n));
+    }).join('');
+    document.getElementById('tasks-count').textContent = `${got} / ${all}`;
   }
 
   renderProfile() {
@@ -1605,7 +1638,14 @@ class AimGameApp {
     this.stats.shots += (stats.hits || 0) + (stats.misses || 0);
     (this.stats.modes[mode.id] ||= { time: 0, runs: 0 }).runs++;
     settingsManager.set('stats', this.stats);
-    earn(Math.min(150, mode.isContinuousTracking ? (parseFloat(stats.trackingTimeOn) || 0) * 3 : stats.hits)); // coins for the casino
+    // coins for the casino: a little for every run, more for tasks
+    const tracking = !!mode.isContinuousTracking, on = parseFloat(stats.trackingTimeOn) || 0, base = Math.floor(Math.min(150, tracking ? on * 3 : stats.hits));
+    const { state, won } = finishRun(settingsManager.get('tasks'), { mode: mode.id, tracking, on, hits: tracking ? 0 : stats.hits, acc: parseFloat(stats.accuracy) || 0, streak: tracking ? 0 : stats.maxStreak }, this.stats, new Date().toLocaleDateString('sv'));
+    settingsManager.set('tasks', state);
+    earn(won.reduce((sum, w) => sum + w.coins, base));
+    this.renderTasks();
+    document.getElementById('summary-coins').innerHTML = [[t('This run'), base], ...won.map(w => [t(w.text, w.goal?.toLocaleString('de-DE'), t(w.drill || '')), w.coins, 1])]
+      .map(([text, n, task]) => `<p${task ? ' class="task-won"' : ''}><span>${text}</span><b>+${coins(n)}</b></p>`).join('');
     this.renderProfile();
     this.updatePresence('results', stats.score.toLocaleString());
 

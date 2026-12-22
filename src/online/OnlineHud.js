@@ -1,5 +1,7 @@
 // Everything drawn over the 3D view while online: health, timer, kill feed,
 // scoreboard, chat, match result, and the room section of the pause menu.
+import { MOVE } from '../../shared/physics.mjs';
+import { mapPicture } from './mapPictures.js';
 import { MODES, MAPS, SIZES, BOTS, SKILLS, LEVELS, mapsFor } from '../../shared/maps.mjs';
 import { SIDES, DRILLS, COURSES, BOOTHS, boothOf } from '../../shared/freeroom.mjs';
 import { WEAPON_DEFINITIONS } from '../weapons/WeaponDefinitions.js';
@@ -21,6 +23,8 @@ export class OnlineHud {
       <div class="oh-top"><span class="oh-mode"></span><span class="oh-time"></span><span class="oh-goal"></span></div>
       <div class="oh-fighters"></div>
       <div class="oh-net"></div>
+      <div class="oh-speed hidden"></div>
+      <div class="oh-push hidden"></div>
       <div class="oh-coins"><b></b><span></span></div>
       <div class="oh-feed"></div>
       <div class="oh-big"><b></b><span></span></div>
@@ -33,7 +37,7 @@ export class OnlineHud {
     document.body.append(this.root);
     const q = (c) => this.root.querySelector(c);
     Object.assign(this, {
-      modeEl: q('.oh-mode'), timeEl: q('.oh-time'), fightersEl: q('.oh-fighters'), goalEl: q('.oh-goal'), net: q('.oh-net'), feedEl: q('.oh-feed'), bigEl: q('.oh-big'),
+      modeEl: q('.oh-mode'), timeEl: q('.oh-time'), fightersEl: q('.oh-fighters'), goalEl: q('.oh-goal'), net: q('.oh-net'), speedEl: q('.oh-speed'), pushEl: q('.oh-push'), feedEl: q('.oh-feed'), bigEl: q('.oh-big'),
       dir: q('.oh-dir'), hurtEl: q('.oh-hurt'), log: q('.oh-log'), input: q('input'), hpEl: q('.oh-hp'), help: q('.oh-help'), coinsEl: q('.oh-coins'), board: q('.oh-board')
     });
     this.lastDraw = 0;
@@ -105,6 +109,12 @@ export class OnlineHud {
   update(now, frozen) {
     if (now - this.lastDraw < 66) return;
     this.lastDraw = now;
+    const near = this.game.shoveTarget();
+    if (near !== this.near) {
+      this.near = near;
+      this.pushEl.textContent = near ? t('E or click: push {0}', this.game.player(near)?.name) : '';
+      this.pushEl.classList.toggle('hidden', !near);
+    }
     const g = this.game, r = g.room;
     const set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
     const left = g.endsAt ? g.endsAt - now : 0;
@@ -115,6 +125,10 @@ export class OnlineHud {
     else set(this.timeEl, g.endsAt ? clock(left) : '');
     if (g.free && g.zone === 'arcade' && !g.follow) set(this.goalEl, g.arcade.status());
     set(this.net, `${g.ping} ms  ·  ${g.app.currentFps} FPS`);
+    // Bunny hopping: how fast am I?
+    const v = Math.hypot(g.body.vx, g.body.vz), hop = !g.pvp && !g.follow && (!!g.course || v > MOVE.speed + 0.2);
+    this.speedEl.classList.toggle('hidden', !hop);
+    if (hop) { set(this.speedEl, `${v.toFixed(1)} m/s`); this.speedEl.classList.toggle('fast', v > MOVE.speed + 0.2); }
     // Countdown before a match, a round, or a respawned run
     const wait = r.phase === 'starting' ? left : frozen ? g.freezeUntil - now : 0;
     const n = wait > 0 ? Math.ceil(wait / 1000) : 0;
@@ -192,10 +206,11 @@ export class OnlineHud {
       : SIDES.includes(g.zone) ? 'T restart   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   F watch others   Enter chat   Tab players'
         : g.zone === 'arcade' ? (g.arcade.seat ? 'Mouse or W S slide the men   Click kick   E stand up' : 'Hold left click, let go to throw   E press a button   B back to the hall   F watch others   Tab players')
-        : g.zone !== 'hall' ? 'B back to the hall   F watch others   1-9 weapon   Enter chat   Tab players'
+        : g.zone !== 'hall' ? 'B back to the hall   F watch others   1-9 or wheel: weapon   Enter chat   Tab players'
           : 'WASD move   Space jump   Shoot or press E on a board   F watch others   Enter chat   Tab players   Esc menu')
       : g.watching ? (g.spec ? 'WASD walk around   F or click: follow a fighter, then back to the glass' : 'F or click: next player   Mouse: look around')
         : MODES[r.mode].course ? 'Space jump   T restart   Tab times   Enter chat' : '');
+    if (g.course && !g.follow) this.help.textContent += `\n${t('Hold Space, then only A or D and turn the mouse the same way: every hop is faster')}\n${t('Pink edges: you can push friends there with E or a click')}`;
     this.fighters();
     this.showBoard(this.boardOpen);
     if (g.app.isPaused) this.fillMenu();
@@ -296,14 +311,25 @@ export class OnlineHud {
         picks.append(label);
       };
       pick(t(r.pick === 'vote' ? 'Mode (vote)' : 'Mode'), 'mode', 'vm', Object.entries(MODES).map(([id, m]) => [id, m.name]), r.mode);
-      pick(t(r.pick === 'vote' ? 'Map (vote)' : 'Map'), 'map', 'vp', mapsFor(r.mode).map(m => [m.id, m.name]), r.map);
       if (mode.versus) pick(t('How many against how many'), 'size', 'vs', SIZES.map(x => [x, x]), r.size);
       if (mode.course) pick(t('Difficulty'), 'level', 'vd', Object.entries(LEVELS).map(([id, l]) => [id, l.name]), r.level);
       if (mode.pvp || r.mode === 'training') {
         if (!mode.versus) pick(t('Bots'), 'bots', 'vb', BOTS.map(n => [String(n), String(n)]), r.bots);
         pick(t('Bot level'), 'skill', 'vk', Object.entries(SKILLS), r.skill);
       }
-      box.append(picks);
+      const maps = el('div', 'om-maps');
+      for (const m of mapsFor(r.mode)) {
+        const n = r.pick === 'vote' ? votes('vp', m.id) : 0, b = button(m.name, { t: 'vote', kind: 'map', id: m.id }, 'om-map');
+        b.replaceChildren(el('span', '', t(m.name)));
+        b.style.backgroundImage = `url(${mapPicture[m.id]})`;
+        b.title = t(m.desc);
+        b.disabled = !can;
+        b.classList.toggle('on', m.id === r.map);
+        b.setAttribute('aria-pressed', m.id === r.map);
+        if (n) b.append(el('i', '', String(n)));
+        maps.append(b);
+      }
+      box.append(picks, el('h3', 'card-title', t(r.pick === 'vote' ? 'Map (vote)' : 'Map')), maps);
       if (mode.pvp) {
         section(t('Your place'), [[1, 'Red team'], [2, 'Blue team'], [3, 'Only watch']].filter(([id]) => id === 3 || (mode.teams && !mode.coop)).map(([id, label]) => {
           const b = button(label, { t: 'side', id });

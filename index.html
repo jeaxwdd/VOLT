@@ -132,7 +132,11 @@
             <p class="hero-desc">Your weapon, arena and sensitivity carry over.</p>
           </div>
         </div>
+        <div class="tasks-head"><h2 class="card-title">Daily tasks</h2><span id="tasks-bonus"></span></div>
+        <div class="tasks-grid daily" id="tasks-daily"></div>
         <div class="modes-grid" id="modes-grid-container"></div>
+        <div class="tasks-head"><h2 class="card-title">Achievements</h2><span id="tasks-count"></span></div>
+        <div class="tasks-grid" id="tasks-all"></div>
       </section>
 
       <!-- ONLINE -->
@@ -625,6 +629,8 @@
         <div class="stat-cell"><span class="stat-name">Weapon</span><span id="summary-weapon" class="stat-number">AK-47</span></div>
       </div>
 
+      <div id="summary-coins" class="summary-coins"></div>
+
       <div class="modal-actions">
         <button id="btn-play-again" class="btn-primary-action">Play again</button>
         <button id="btn-back-menu" class="btn-secondary">Menu</button>
@@ -644,7 +650,7 @@
         <button type="button" class="btn-chip" data-sens-step="1.1" title="+10%">+</button>
         <span id="pause-cm360" class="sens-tag">-- cm/360°</span>
       </div>
-      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-9</span> Weapon <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
+      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-9</span> <span class="key-chip">Wheel</span> Weapon <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
       <div id="online-menu"></div>
       <div class="pause-actions">
         <button id="btn-resume-game" class="btn-primary-action">Resume</button>

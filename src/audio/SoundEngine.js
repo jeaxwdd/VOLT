@@ -16,6 +16,9 @@ const GUN_SOUNDS = {
   awp:     { crack: 3200, body: 1200, bodyDur: 0.5,  thump: [95, 26],  thumpDur: 0.5,  gain: 1.3,  tail: 0.9, bolt: true }
 };
 
+// Casino and game room sounds repeat all the time, so they stay well below the guns
+const CASINO_VOLUME = 0.35;
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -203,6 +206,13 @@ class SoundEngine {
     click(t + duration * 0.9, 2200, 0.4);   // ... and forward
   }
 
+  playPush() {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    this.noise(t, 0.16, { type: 'bandpass', freq: 500, freqEnd: 1600, q: 0.7, gain: 0.35 });
+    this.tone(t + 0.03, 0.12, { type: 'sine', f0: 170, f1: 60, gain: 0.4 });
+  }
+
   playDryFire() {
     this.ensureContext();
     this.tone(this.ctx.currentTime, 0.03, { type: 'square', f0: 2200, f1: 1500, gain: 0.08 });
@@ -260,7 +270,7 @@ class SoundEngine {
   // Casino: chip, card, tick, reel, win, big, lose
   playCasino(what, volume = 1) {
     this.ensureContext();
-    const t = this.ctx.currentTime, v = volume;
+    const t = this.ctx.currentTime, v = volume * CASINO_VOLUME;
     if (what === 'chip') for (const d of [0, 0.05]) { this.tone(t + d, 0.06, { type: 'triangle', f0: 3200 + d * 9000, f1: 2300, gain: 0.16 * v }); this.noise(t + d, 0.03, { type: 'highpass', freq: 4000, gain: 0.14 * v }); }
     else if (what === 'card') this.noise(t, 0.09, { type: 'bandpass', freq: 2600, freqEnd: 900, q: 0.8, gain: 0.5 * v });
     else if (what === 'tick') this.tone(t, 0.025, { type: 'square', f0: 1900, f1: 1300, gain: 0.05 * v });

@@ -5,7 +5,7 @@
 // ponytail: hits are trusted after range/rate checks - fine among friends, a public
 // server would need position history and line-of-sight checks.
 import { LOBBY, SIDES, DRILLS, AIM_TIME, BOOTHS, laneMap, newTarget, zoneOf, boothOf, inStart } from '../shared/freeroom.mjs';
-import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor } from '../shared/maps.mjs';
+import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor, PUSH, canPush } from '../shared/maps.mjs';
 import { PAY } from '../shared/casino.mjs';
 import { Casino } from './casino.mjs';
 import { Arcade } from './arcade.mjs';
@@ -486,6 +486,18 @@ export class Room {
   }
 
   // ---------- parkour ----------
+  // Pushing a friend, only on the checkpoint platforms (see maps.mjs)
+  push(p, q) {
+    const now = this.now(), course = this.courseOf(p);
+    if (!q || q === p || q.bot || p.spec || q.spec || !course || (course.free && q.zone !== p.zone)) return;
+    if (!canPush(course.free ? this.lane(p.zone) : this.mapDef, p.pos, q.pos)) return;
+    if (now - (p.pushAt || 0) < PUSH.every || now - (q.pushedAt || 0) < PUSH.safe) return;
+    p.pushAt = q.pushedAt = now;
+    let x = q.pos[0] - p.pos[0], z = q.pos[2] - p.pos[2], far = Math.hypot(x, z);
+    if (far < 0.05) { x = -Math.sin(p.pos[3]); z = -Math.cos(p.pos[3]); far = 1; } // inside each other: where the pusher looks
+    this.all({ t: 'push', id: q.id, by: p.id, x: x / far, z: z / far });
+  }
+
   // The course somebody is on: the one of the match, or one of the two in the Free Room
   courseOf(p) {
     if (this.playing) return this.def.course && this.phase === 'live' ? { cps: this.mapDef.checkpoints, key: `${this.map}/${this.level}` } : null;
@@ -684,6 +696,7 @@ export class Room {
       case 'thit': return this.hitTarget(p, m.i);
       case 'cp': return this.checkpoint(p, m.i);
       case 'fell': return this.fell(p);
+      case 'push': return this.push(p, this.players.get(m.id));
       case 'restart':
         if (this.def.course && this.phase === 'live' && this.now() > p.start) this.spawn(p, 800);
         return;

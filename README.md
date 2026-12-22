@@ -88,8 +88,9 @@ Everybody sees every throw, the room keeps the records, and there are a few coin
 **Play money only.** Coins are earned by playing (kills, matches, courses, aim rounds, drills). They cannot be bought and are worth nothing outside the game.
 
 - **Tables and machines:** roulette, blackjack (pays 3 to 2, no splitting), baccarat, dice, heads or tails against another player, six slot machines, crash, horse racing, a lucky wheel, plinko and mines. Everybody sees the same wheel, cards and horses.
-- **Fair odds:** the host's PC draws every result after the bets are closed. Most bets give back 94 to 98 % over time; a tie in baccarat only 86 %.
+- **Fair odds:** the host's PC draws every result after the bets are closed. Bets give back 95 to 99 % over time, and four slot spins in ten pay something.
 - **Shop and cases:** 141 things to wear: hats, masks and glasses, clothes, capes and wings, weapon skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
+- **Everybody starts with 5000 coins.**
 - **Broke?** The cashier gives you 300 coins when you have less than 100.
 
 Pick a chip, look at a button and click or press **E**. Coins and things are saved on your PC and come along into every room.
@@ -217,6 +218,7 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | **ESC** | Pause (sensitivity, restart, menu) |
 | **F11** | Fullscreen |
 | **WASD, Space, Shift** | Online: move, jump, walk |
+| **Space held + A or D + mouse** | Bunny hop and air strafe like in CS: turn the mouse to the side you strafe to. Everywhere except fights |
 | **Tab / Enter** | Online: scoreboard / chat |
 | **T** | Parkour: restart the run |
 | **F** | Online: watch the next player |
@@ -260,6 +262,17 @@ electron/gpu.cjs            asks Windows for the fast graphics card
 ```
 
 ## 📝 What's new
+
+**v3.1**
+- **Bunny hop and air strafe like in CS**, on the parkour courses and in the Free Room: hold Space, press only A or D in the air and turn the mouse the same way. Good hops take you from 6.6 to 12 m/s, and the screen shows your speed. Fights stay without it, so they remain fair.
+- **Friends no longer freeze when you shoot at them.** After a few lost packets a room-code connection goes silent for up to a second, and shots made that happen more often. Positions now take turns on three connections and skip a silent one. With 60 ms delay and 5% loss the longest freeze while shooting went from about 0.8 s to 0.03 s. Everybody in the room should have this version.
+- **Everybody starts with 5000 casino coins** (play money); older players with less are filled up once. The rocket (crash) gives back 99% whenever you get out, blows up at the start less often and flies to ×100 at most. Better odds: slots pay on four spins in ten instead of one in four, and dice, horses, baccarat ties, crash and mines all pay more.
+- **Tasks in the training drills:** three new ones every day and 39 achievement steps, all paid in casino coins and shown after the run.
+- **Push your friends on the parkour courses:** checkpoint platforms have pink edges now; close to a friend there, press E or click. Whoever falls continues from that same checkpoint.
+- **Mouse wheel changes the weapon**, in the drills and online.
+- **Less delay online:** other players are shown closer to where they are right now, and positions wait at most 8 ms in a full room.
+- **See the map before you choose it:** the match board and the room menu show a picture of every map.
+- **Casino and game room are much quieter**, and casino tables far away are barely heard.
 
 **v3.0.1**
 - **No more stutter when shooting on weaker PCs.** The first shot in every arena froze the picture while the graphics card built its effects; they are ready before the round starts now. A shot takes half the work it did, and gun sounds are mixed once instead of on every shot. With a processor slowed down eight times, firing in a drill went from 80 to 123 FPS.
