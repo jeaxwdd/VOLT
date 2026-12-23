@@ -418,6 +418,17 @@
         <div class="settings-card">
           <h2 class="card-title">Performance</h2>
           <div class="form-row">
+            <label for="btn-tune-fps">Low FPS?</label>
+            <div class="set-stack">
+              <div class="preset-buttons">
+                <button type="button" id="btn-tune-fps" class="btn-secondary">Improve my FPS</button>
+                <button type="button" id="btn-tune-undo" class="btn-secondary hidden">Undo</button>
+              </div>
+              <small id="tune-result" class="helper-text" role="status">Measures this PC for a few seconds and picks the best-looking settings that are fast enough.</small>
+              <small id="play-fps" class="helper-text hidden"></small>
+            </div>
+          </div>
+          <div class="form-row">
           <label for="setting-fps-limit">FPS cap</label>
           <select id="setting-fps-limit">
           <option value="unlimited" selected>Unlimited (lowest input delay)</option>

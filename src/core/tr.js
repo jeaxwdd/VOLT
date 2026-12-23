@@ -148,6 +148,15 @@ export const TR = {
   'Free look': 'Serbest bakış', 'Click to look around': 'Etrafa bakmak için tıkla', 'Back to menu (Esc)': 'Menüye dön (Esc)',
 
   // graphics
+  'Low FPS?': 'FPS düşük mü?', 'Improve my FPS': "FPS'i iyileştir", 'Undo': 'Geri al',
+  'Measures this PC for a few seconds and picks the best-looking settings that are fast enough.': 'Bilgisayarını birkaç saniye ölçer ve yeterince hızlı çalışan en güzel ayarları seçer.',
+  'Measuring, a few seconds ...': 'Ölçülüyor, birkaç saniye ...', '{0} FPS before, {1} FPS now.': 'Önce {0} FPS, şimdi {1} FPS.', 'The FPS cap is off now: {0} FPS.': 'FPS sınırı kaldırıldı: {0} FPS.',
+  '{0} FPS: your settings are fine for this PC.': '{0} FPS: ayarların bu bilgisayar için uygun.',
+  '{0} FPS. A simpler picture does not help here, so nothing was changed. Play for a minute, then look below to see what slows it down.': '{0} FPS. Görüntüyü sadeleştirmek işe yaramadı, o yüzden hiçbir şey değişmedi. Bir dakika oyna, sonra neyin yavaşlattığını aşağıdan gör.', 'Your old settings are back.': 'Eski ayarların geri geldi.',
+  'Last game: {0} FPS on average, {1} at the slowest.': 'Son oyun: ortalama {0} FPS, en yavaş anda {1}.', 'That is more than your {0} Hz monitor can show.': 'Bu, {0} Hz monitörünün gösterebildiğinden fazla.',
+  'Your graphics card holds it back: a lower render scale helps.': 'Ekran kartın yetişemiyor: çözünürlük ölçeğini düşürmek işe yarar.',
+  'Your processor holds it back: close other programs. A lower resolution does not help.': 'İşlemcin yetişemiyor: diğer programları kapat. Çözünürlüğü düşürmek işe yaramaz.',
+  'Something outside the game holds it back: close recordings, overlays, browsers and other programs.': 'Oyunun dışında bir şey yavaşlatıyor: ekran kaydını, oyun üstü pencereleri, tarayıcıyı ve diğer programları kapat.',
   Performance: 'Performans', 'FPS cap': 'FPS sınırı', 'Unlimited (lowest input delay)': 'Sınırsız (en düşük gecikme)', '30 (power saver)': '30 (güç tasarrufu)',
   "The desktop app runs without vsync. Unlimited gives the freshest frame; cap it at your monitor's refresh rate if your GPU runs hot.": 'Masaüstü uygulaması dikey eşitleme olmadan çalışır. Sınırsız en güncel kareyi verir. Ekran kartın ısınıyorsa monitörünün yenileme hızını seç.',
   "Automatic quality (lowers the resolution when your graphics card can't keep up)": 'Otomatik kalite (ekran kartın yetişemezse çözünürlüğü düşürür)',

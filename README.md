@@ -286,6 +286,7 @@ electron/gpu.cjs            asks Windows for the fast graphics card
 - **Where you hit counts:** head, chest, stomach, arms, legs and feet all take different damage.
 - **Surf courses, seven new or rebuilt maps, two new guns** (Sheriff and Spectre), a new Free Room and new menus.
 - **Players who are shot at no longer freeze**, and they fall the right way.
+- **Improve my FPS** (3.3.1, Settings > Display): measures your PC, picks fast enough settings with one click, and shows what slowed down your last game.
 - **Everybody in a room needs v3.3.**
 
 **v3.1**

@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import confetti from 'canvas-confetti';
 import { soundManager } from './audio/SoundEngine.js';
 import { settingsManager } from './core/SettingsManager.js';
+import { findFastest, slowCause } from './core/fpsTuner.js';
 import { GpuQueue, AutoQuality, LEVELS, betterCard } from './core/AutoQuality.js';
 import { ParticleSystem } from './core/ParticleSystem.js';
 import { MapManager, MAP_DEFINITIONS } from './environment/MapManager.js';
@@ -155,7 +156,7 @@ class AimGameApp {
     // is reflected exactly in the displayed value.
     this.fpsLastTime = performance.now();
     this.lastFrameRenderTime = performance.now();
-    this.fpsFrames = 0;
+    this.fpsFrames = this.frames = this.jsMs = this.waitMs = 0;
     this.currentFps = 60;
     this.fpsElHeader = document.getElementById('fps-counter');
     this.fpsElHud = document.getElementById('hud-fps');
@@ -214,7 +215,7 @@ class AimGameApp {
     this.autoQuality = new AutoQuality();
     this.gpuName = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
     this.displayHz = 60; // the desktop app knows the real one
-    window.desktop?.displayHz?.().then(hz => { if (hz > 0) this.displayHz = hz; });
+    window.desktop?.displayHz?.().then(hz => { if (hz > 0) this.displayHz = hz; this.showPlayFps(); });
     window.desktop?.cards?.().then(cards => { this.fasterCard = betterCard(this.gpuName, cards); this.showGpuInfo(); });
     document.getElementById('app-version').textContent = version;
     const updateBtn = document.getElementById('btn-update');
@@ -281,6 +282,90 @@ class AimGameApp {
     this.renderer.setPixelRatio((settingsManager.get('resolutionScale') || 1) * auto.scale);
     this.mapManager.setSimple(auto.simple || ['low', 'potato'].includes(settingsManager.get('graphicsQuality')));
     this.showGpuInfo();
+  }
+
+  // ---------- "Improve my FPS" ----------
+  // Through the controls of the page, so that they show what is set
+  setGraphics(s) {
+    for (const [id, value] of Object.entries(s)) {
+      const el = document.getElementById(id);
+      el.value = value;
+      el.dispatchEvent(new Event(el.type === 'range' ? 'input' : 'change'));
+    }
+  }
+
+  async tuneFps() {
+    if (this.tuning) return;
+    const btn = document.getElementById('btn-tune-fps'), out = document.getElementById('tune-result'), undo = document.getElementById('btn-tune-undo');
+    const now = Object.fromEntries(['setting-graphics-quality', 'setting-resolution-scale', 'setting-particle-density', 'setting-bullet-holes-select', 'setting-fps-limit'].map(id => [id, document.getElementById(id).value]));
+    const scale = +now['setting-resolution-scale'], free = { ...now, 'setting-fps-limit': 'unlimited' };
+    const light = { ...free, 'setting-graphics-quality': 'low', 'setting-particle-density': now['setting-particle-density'] === 'off' ? 'off' : 'reduced', 'setting-bullet-holes-select': Math.min(15, +now['setting-bullet-holes-select']) };
+    const steps = [free, light, ...[0.85, 0.7, 0.6].filter(k => k < scale).map(k => ({ ...light, 'setting-resolution-scale': k }))];
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    this.tuning = true;
+    btn.disabled = true;
+    undo.classList.add('hidden');
+    out.textContent = t('Measuring, a few seconds ...');
+    try {
+      this.autoQuality = new AutoQuality();
+      const r = await findFastest(steps, async (s) => {
+        this.setGraphics(s);
+        await wait(350); // the card gets going first
+        const from = this.frames, at = performance.now();
+        await wait(900);
+        return Math.round((this.frames - from) * 1000 / (performance.now() - at));
+      }, Math.max(this.displayHz, 144) * 1.5); // a match is more work than a menu
+      this.setGraphics(steps[r.best]);
+      const changed = Object.keys(now).some(id => String(now[id]) !== String(steps[r.best][id]));
+      this.beforeTune = changed ? now : null;
+      undo.classList.toggle('hidden', !changed);
+      out.textContent = r.best ? t('{0} FPS before, {1} FPS now.', r.before, r.fps)
+        : changed ? t('The FPS cap is off now: {0} FPS.', r.fps)
+        : r.fps > this.displayHz ? t('{0} FPS: your settings are fine for this PC.', r.fps)
+        : t('{0} FPS. A simpler picture does not help here, so nothing was changed. Play for a minute, then look below to see what slows it down.', r.fps);
+    } finally {
+      this.tuning = false;
+      btn.disabled = false;
+    }
+  }
+
+  undoTune() {
+    if (!this.beforeTune) return;
+    this.setGraphics(this.beforeTune);
+    this.beforeTune = null;
+    document.getElementById('btn-tune-undo').classList.add('hidden');
+    document.getElementById('tune-result').textContent = t('Your old settings are back.');
+  }
+
+  // What the last game ran at and what held it back
+  showPlayFps() {
+    const f = settingsManager.get('playFps'), el = document.getElementById('play-fps');
+    el.classList.toggle('hidden', !f);
+    if (!f) return;
+    el.textContent = `${t('Last game: {0} FPS on average, {1} at the slowest.', f.fps, f.low)} ${f.fps >= this.displayHz * 1.2 ? t('That is more than your {0} Hz monitor can show.', this.displayHz) : t({
+      card: 'Your graphics card holds it back: a lower render scale helps.',
+      game: 'Your processor holds it back: close other programs. A lower resolution does not help.',
+      other: 'Something outside the game holds it back: close recordings, overlays, browsers and other programs.'
+    }[f.cause])}`;
+  }
+
+  // Twice a second while playing
+  notePlayFps(ms) {
+    const p = this.play, n = this.fpsFrames;
+    if (this.isPlaying && !this.isPaused && !this.tuning && document.hasFocus() && n) {
+      if (!this.wasPlaying) this.play = { ms: 0, n: 0, js: 0, wait: 0, fps: [], skip: 4 };
+      else if (p.skip) p.skip--; // the scene is still loading
+      else { p.ms += ms; p.n += n; p.js += this.jsMs; p.wait += this.waitMs; p.fps.push(this.currentFps); if (p.fps.length > 1200) p.fps.shift(); }
+      this.wasPlaying = true;
+    } else if (this.wasPlaying) {
+      this.wasPlaying = false;
+      if (p.fps.length >= 10) { // five seconds
+        const each = { ms: p.ms / p.n, js: p.js / p.n, wait: p.wait / p.n };
+        settingsManager.set('playFps', { fps: Math.round(1000 / each.ms), low: [...p.fps].sort((a, b) => a - b)[Math.floor(p.fps.length * 0.05)], cause: slowCause(each), ...each, hz: this.displayHz });
+        this.showPlayFps();
+      }
+    }
+    this.jsMs = this.waitMs = 0;
   }
 
   showGpuInfo() {
@@ -1388,6 +1473,10 @@ class AimGameApp {
       onLanguage(() => this.showGpuInfo());
     }
 
+    document.getElementById('btn-tune-fps').addEventListener('click', () => this.tuneFps());
+    document.getElementById('btn-tune-undo').addEventListener('click', () => this.undoTune());
+    onLanguage(() => this.showPlayFps());
+
     if (resScale) {
       resScale.value = settingsManager.get('resolutionScale') || 1.0;
       document.getElementById('val-resolution-scale').textContent = `${Math.round(resScale.value * 100)}%`;
@@ -1992,11 +2081,12 @@ class AimGameApp {
   scheduleFrame() {
     let cap = settingsManager.get('maxFps') || 'unlimited';
     // Menus don't need thousands of FPS: keep them at the cap, 240 at most
-    if (!this.isPlaying && !this.isInspecting && (cap === 'unlimited' || +cap > 240)) cap = '240';
+    if ((!this.isPlaying || this.isPaused) && !this.isInspecting && (cap === 'unlimited' || +cap > 240)) cap = '240';
     // Light scenes (parkour) reach 3000+ FPS and fill the GPU queue, which then blocks for up to 80 ms
     if (cap === 'unlimited') cap = '1000';
+    if (this.tuning) cap = '1000';
     // Nobody is looking (another window is in front): leave the graphics card to that window
-    if (!document.hasFocus() && (!this.isPlaying || this.isPaused)) cap = Math.min(+cap, this.online ? 60 : 30);
+    else if (!document.hasFocus() && (!this.isPlaying || this.isPaused)) cap = Math.min(+cap, this.online ? 60 : 30);
     // Fixed schedule (due += interval): an early or late frame shortens or stretches
     // the next wait, so the average lands exactly on the cap
     const now = performance.now();
@@ -2005,7 +2095,7 @@ class AimGameApp {
     const wait = this.frameDue - now;
     // While playing, ask for the next frame at once and hold it until it is due: after an idle
     // gap Chromium often delivers a frame ~18 ms late. Costs CPU, so menus and low caps sleep.
-    if (this.isPlaying && !this.isPaused && interval < 9) {
+    if ((this.tuning || this.isPlaying && !this.isPaused) && interval < 9) {
       return this.afterMessages(() => { while (performance.now() < this.frameDue); this.animate(); });
     }
     if (wait > 1) setTimeout(() => requestAnimationFrame(this.animate), wait - 1);
@@ -2038,16 +2128,22 @@ class AimGameApp {
   }
 
   animate() {
+    const start = performance.now();
     try {
       this.renderFrame();
     } finally {
+      this.jsMs += performance.now() - start;
       this.scheduleFrame();
     }
   }
 
   renderFrame() {
-    if (this.gpuQueue.wait()) this.gpuWaits++; // first, so the frame uses the newest mouse input
+    const start = performance.now(), waited = this.gpuQueue.wait(); // first, so the frame uses the newest mouse input
     const now = performance.now();
+    if (waited) this.gpuWaits++;
+    this.waitMs += now - start;
+    this.jsMs -= now - start;
+    this.frames++;
 
     // Reset the measurement window anchor for the frame counter
     this.lastFrameRenderTime = now;
@@ -2093,10 +2189,11 @@ class AimGameApp {
       if (this.fpsFrames > 0 && elapsedMs > 0) {
         this.currentFps = Math.round((this.fpsFrames * 1000) / elapsedMs);
       }
-      if (settingsManager.get('autoQuality') && document.hasFocus()) {
+      if (settingsManager.get('autoQuality') && document.hasFocus() && !this.tuning) {
         const target = Math.min(+settingsManager.get('maxFps') || Infinity, this.displayHz, 144);
         if (this.autoQuality.sample(this.currentFps, target, this.gpuWaits / this.fpsFrames)) this.applyQuality();
       }
+      this.notePlayFps(elapsedMs);
       this.gpuWaits = 0;
       this.fpsFrames = 0;
       this.fpsLastTime = now;
