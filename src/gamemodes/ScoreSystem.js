@@ -6,7 +6,7 @@ export class ScoreSystem {
   }
 
   reset() {
-    this.score = 0;
+    this.score = this.part = 0;
     this.hits = 0;
     this.misses = 0;
     this.totalShots = 0;
@@ -75,7 +75,10 @@ export class ScoreSystem {
       // Points scale smoothly with time-on-target + streak bonus
       const streakBonus = 1 + Math.min(this.streak * 0.15, 2.0);
       const points = 100 * delta * streakBonus;
-      this.score += Math.round(points);
+      this.part += points; // one frame is worth less than a point: rounding here gave 0 at high FPS
+      const whole = Math.floor(this.part);
+      this.score += whole;
+      this.part -= whole;
     } else {
       this.streak = 0;
     }

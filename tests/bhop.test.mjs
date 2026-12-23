@@ -4,7 +4,7 @@ import { newBody, stepPlayer, MOVE, TICK } from '../shared/physics.mjs';
 
 const floor = [{ x0: -900, x1: 900, y0: -1, y1: 0, z0: -900, z1: 900 }];
 // turn: how far the mouse turns in one second (radians); keys: 'strafe' | 'forward' | 'side'
-function run(seconds, { bhop = true, turn = 0, keys = 'strafe', jump = true } = {}) {
+function run(seconds, { bhop = MOVE.bhopMax, turn = 0, keys = 'strafe', jump = true } = {}) {
   const p = newBody();
   let yaw = 0, side = 1, air = 0, top = 0;
   for (let t = 0; t < 128; t++) stepPlayer(p, { x: 0, z: -1, bhop }, floor); // run up
@@ -26,12 +26,14 @@ assert.ok(good.end > 9.5);
 assert.ok(good.top <= MOVE.bhopMax + 1e-6);
 assert.ok(run(8, { turn: 0 }).end < 7.3, 'no speed without turning the mouse');
 assert.ok(run(8, { turn: 1.8, keys: 'forward' }).top <= MOVE.speed + 1e-6, 'forward only is running speed');
-assert.ok(run(8, { turn: 1.8, bhop: false }).top <= MOVE.speed + 1e-6, 'fights: never faster than running');
+assert.ok(run(8, { turn: 1.8, bhop: false }).top <= MOVE.speed + 1e-6, 'without it: never faster than running');
+const fight = run(8, { turn: 1.8, bhop: MOVE.bhopFight });
+assert.ok(fight.end > 7.6 && fight.top <= MOVE.bhopFight + 1e-6, `fights: a little faster, not more: ${fight.end}`);
 
 // Speed is kept from hop to hop and gone after standing on the ground
 const p = good.p;
-for (let t = 0; t < 128 * 2; t++) stepPlayer(p, { x: 0, z: -1, jump: true, bhop: true }, floor);
+for (let t = 0; t < 128 * 2; t++) stepPlayer(p, { x: 0, z: -1, jump: true, bhop: MOVE.bhopMax }, floor);
 assert.ok(Math.hypot(p.vx, p.vz) > 6.5);
-for (let t = 0; t < 128 * 2; t++) stepPlayer(p, { x: 0, z: -1, bhop: true }, floor);
+for (let t = 0; t < 128 * 2; t++) stepPlayer(p, { x: 0, z: -1, bhop: MOVE.bhopMax }, floor);
 assert.ok(Math.hypot(p.vx, p.vz) <= MOVE.speed + 1e-6);
 console.log('bhop: all checks passed');

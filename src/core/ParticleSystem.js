@@ -16,6 +16,7 @@ export class ParticleSystem {
     this.scene = scene;
     this.particles = [];
     this.bulletTracers = [];
+    this.queue = []; // [seconds left, what then]
     this.free = { burst: [], tracer: [] }; // finished effects, used again. Never disposed: the shaders would go too
 
     // Point size scale (drawing-buffer height / 2), shared by all bursts
@@ -119,6 +120,9 @@ export class ParticleSystem {
     u.uColor.value.set(color);
   }
 
+  // A little later, in game time
+  after(seconds, f) { if (seconds > 0) this.queue.push([seconds, f]); else f(); }
+
   // How many particles the player wants to see
   amount(count) {
     const density = settingsManager.get('particleDensity');
@@ -162,6 +166,7 @@ export class ParticleSystem {
   }
 
   update(delta) {
+    if (this.queue.length) for (const q of this.queue.splice(0)) if ((q[0] -= delta) > 0) this.queue.push(q); else q[1]();
     // Just a clock and a fade per effect; the motion is in the shader
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i], u = p.mesh.material.uniforms;
@@ -179,6 +184,7 @@ export class ParticleSystem {
   }
 
   clearAll() {
+    this.queue.length = 0;
     while (this.particles.length) this.hide('burst', this.particles, 0);
     while (this.bulletTracers.length) this.hide('tracer', this.bulletTracers, 0);
     this.clearBulletHoles();

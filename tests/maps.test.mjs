@@ -1,9 +1,10 @@
 // Every spawn must be free and supported, every parkour jump must be makeable.
 import assert from 'node:assert';
 import { existsSync } from 'node:fs';
-import { MAPS, MODES, LEVELS, mapsFor, courseMap } from '../shared/maps.mjs';
+import { MAPS, MODES, LEVELS, mapsFor, courseMap, damageOf } from '../shared/maps.mjs';
+import { gridFor, spotAt, findPath } from '../server/bots.mjs';
 import { LOBBY, COURSES, SIDES, DOOR_Z, HALL, laneMap, zoneOf, inStart, BOOTHS, DRILLS, newTarget } from '../shared/freeroom.mjs';
-import { newBody, stepPlayer, blocked, rayWorld, rayBox, hitbox, TICK, PLAYER } from '../shared/physics.mjs';
+import { newBody, stepPlayer, blocked, rayWorld, rayBox, hitbox, rayBody, MOVE, TICK, PLAYER } from '../shared/physics.mjs';
 
 const idle = { x: 0, z: 0 };
 for (const id in MAPS) assert(existsSync(new URL(`../src/assets/maps/${id}.webp`, import.meta.url)), `${id} has no picture for the map choice`);
@@ -24,11 +25,11 @@ for (const m of [...Object.values(MAPS), LOBBY]) {
   if (m.modes.includes('duel')) assert(m.watch.length >= 12 && m.spawns.length >= 8, `${m.id} is too small for 4v4`);
   if (m.zone) assert(m.modes.includes('koth'));
 }
-for (const id of Object.keys(MODES)) assert(mapsFor(id).length >= 2 && mapsFor(id).length <= 20, `${id} needs 2 to 20 maps`);
+for (const id of Object.keys(MODES)) assert(mapsFor(id).length >= 2 && mapsFor(id).length <= 24, `${id} needs 2 to 24 maps`);
 
 // Bot: run every parkour course, jumping at the platform edge
 const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
-for (const id of COURSES) for (const level in LEVELS) for (const bhop of [false, true]) {
+for (const id of COURSES.filter(c => !MAPS[c].surf)) for (const level in LEVELS) for (const bhop of [0, MOVE.bhopMax]) { // surf: tests/surf.test.mjs
   const m = courseMap(id, level);
   const p = newBody(...m.spawns[1].slice(0, 3));
   let time = 0;
@@ -79,6 +80,14 @@ for (const side of SIDES) for (const id of COURSES) for (const level in LEVELS) 
   for (let t = 0; t < 64; t++) stepPlayer(q, idle, boxes);
   assert(q.ground && Math.abs(q.y - c.y) < 0.01 && !inStart(lane, q.x, q.y, q.z), `${what}: checkpoint is not on its platform`);
 }
+// The pads throw you onto the glass ring above the middle, and its rail holds you there
+for (const s of [-1, 1]) {
+  for (const walk of [0, -s]) {
+    const p = newBody(s * 11.9, 0.4, -1.65);
+    for (let t = 0; t < 128 * 3; t++) stepPlayer(p, { x: walk, z: 0 }, LOBBY.boxes);
+    assert(p.ground && Math.abs(p.y - 4.5) < 0.05 && Math.abs(p.x) > 4.7, `pad ${s}: landed at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`);
+  }
+}
 // the ranges: one can walk in, not over the counter, and see every target
 BOOTHS.forEach((x, i) => {
   const p = newBody(x, 0.01, -20);
@@ -96,4 +105,17 @@ const w = rayWorld({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, [{ x0: -1, x1: 1
 assert(Math.abs(w.t - 4) < 1e-9 && w.axis === 'z' && w.sign === 1);
 assert(rayBox({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, hitbox(0, 0, -10)) < 10);
 assert(rayBox({ x: 2, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, hitbox(0, 0, -10)) === Infinity);
+// Hit zones: the same body, seen from the front, the side and turned around
+for (const [y, part] of [[1.7, 'head'], [1.3, 'arm'], [1.0, 'belly'], [0.5, 'leg'], [0.05, 'foot']]) assert.equal(rayBody({ x: 0, y, z: 9 }, { x: 0, y: 0, z: -1 }, 0, 0, 0, Math.PI).part, part);
+assert.equal(rayBody({ x: 0, y: 1.3, z: 9 }, { x: 0, y: 0, z: -1 }, 0, 0, 0, 0).part, 'chest', 'from behind the arms are not in the way');
+assert.equal(rayBody({ x: 0.6, y: 1.7, z: 9 }, { x: 0, y: 0, z: -1 }, 0, 0, 0, 0).t, Infinity);
+assert(damageOf('ak47', 'head') >= 100 && damageOf('awp', 'chest') >= 100 && damageOf('awp', 'leg') < 100 && damageOf('ak47', 'nonsense') === 27);
 console.log('maps: all checks passed');
+
+// Bots (and so players) can walk from every spawn of an arena to every other one and to the zone
+for (const m of mapsFor('ffa')) {
+  const g = gridFor(m), at = ([x, y, z]) => spotAt(g, x, y, z, 2), first = at(m.spawns[0]);
+  for (const s of m.spawns) assert(findPath(g, first, at(s)) && findPath(g, at(s), first), `${m.id}: no way to the spawn ${s.slice(0, 3)}`);
+  if (m.zone) assert(findPath(g, first, spotAt(g, m.zone.x + 3, m.zone.y, m.zone.z + 3, 4)), `${m.id}: no way to the zone`);
+}
+console.log('maps: arenas can be walked');

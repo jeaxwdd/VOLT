@@ -55,7 +55,10 @@ export async function makeWeaponImages(renderer, meshes, onReady) {
   for (const [id, def] of Object.entries(WEAPON_DEFINITIONS)) {
     await new Promise(requestAnimationFrame); // one gun per frame: the menu never freezes
     const gun = new THREE.Group();
-    for (const o of (meshes[id] ??= WeaponMeshBuilder.createWeaponMesh(id, def)).children) if (!['glove', 'sleeve', 'muzzleFlash'].includes(o.name)) gun.add(new THREE.Mesh(o.geometry, o.material));
+    for (const part of (meshes[id] ??= WeaponMeshBuilder.createWeaponMesh(id, def)).children) {
+      if (part.name === 'off' || part.name === 'muzzleFlash' || !part.visible) continue;
+      for (const o of part.isMesh ? [part] : part.children) if (o.name !== 'glove' && o.name !== 'sleeve') gun.add(new THREE.Mesh(o.geometry, o.material)); // the magazine and the slide are groups
+    }
     weaponImages[id] = studio.snap(gun).toDataURL();
     onReady(id);
   }
@@ -64,6 +67,7 @@ export async function makeWeaponImages(renderer, meshes, onReady) {
     const knife = WeaponMeshBuilder.createKnife(id);
     knife.userData.knife.arm.rotation.set(0, 0, 0);
     knife.userData.knife.arm.children.pop(); // no hand
+    knife.userData.knife.swoosh.removeFromParent();
     weaponImages[id] = studio.snap(knife).toDataURL();
     knife.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
     onReady(id);

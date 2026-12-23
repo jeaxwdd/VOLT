@@ -120,8 +120,7 @@ export class Gates {
     this.glass = [-1, 1].map(k => { const m = new THREE.Mesh(cube(GW / 2, GH, 0.06), pane); m.position.set(P + k * GW / 4, GH / 2, FRONT + 0.25); m.home = m.position.x; m.way = k; scene.add(m); return m; });
 
     front.add(pools([[GX, 0.016, 19.5, 6, 11, 0xffb84a, 0.34], [GX, 3.1, FRONT - 0.13, 7, 7, 0xffa040, 0.2, true], [-GX, 0.016, 19.5, 6, 11, 0x7a5cff, 0.4], [-GX, 4, FRONT - 0.14, 8, 9, 0x5a4cff, 0.22, true]]));
-    front.updateMatrixWorld(true);
-    front.traverse(o => { if (o !== this.globe) o.matrixAutoUpdate = false; });
+    front.traverse(o => { if (o !== this.globe) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
     this.doors = [...this.wood, ...this.glass];
     this.place();
   }

@@ -8,6 +8,8 @@ import { keyed } from '../core/keys.js';
 import { weaponDef } from '../weapons/WeaponDefinitions.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { t } from '../core/i18n.js';
+
+const PART = { head: 'HEAD', chest: 'CHEST', belly: 'STOMACH', arm: 'ARM', leg: 'LEG', foot: 'FOOT' };
 import { coins } from '../core/wallet.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,24 +23,26 @@ export class OnlineHud {
     this.game = game;
     this.root = el('div', 'online-hud');
     this.root.innerHTML = `
-      <div class="oh-top"><span class="oh-mode"></span><span class="oh-time"></span><span class="oh-goal"></span></div>
+      <div class="oh-top"><b></b><div><span class="oh-mode"></span><span class="oh-time"></span><span class="oh-goal"></span></div><b></b></div>
       <div class="oh-fighters"></div>
       <div class="oh-net"></div>
-      <div class="oh-speed hidden"></div>
       <div class="oh-push hidden"></div>
       <div class="oh-coins"><b></b><span></span></div>
       <div class="oh-feed"></div>
       <div class="oh-big"><b></b><span></span></div>
       <div class="oh-dir"></div>
       <div class="oh-hurt"></div>
+      <div class="oh-level"><i></i><b></b><span></span></div>
+      <div class="oh-damage"></div>
       <div class="oh-chat"><div class="oh-log"></div><input type="text" maxlength="140" class="hidden" /></div>
       <div class="oh-hp"><span></span><b>100</b><i><u></u></i></div>
       <div class="oh-help"></div>
+      <div class="oh-speed hidden"><b></b><small>m/s</small><i><u></u></i></div>
       <div class="oh-board hidden"></div>`;
     document.body.append(this.root);
     const q = (c) => this.root.querySelector(c);
     Object.assign(this, {
-      modeEl: q('.oh-mode'), timeEl: q('.oh-time'), fightersEl: q('.oh-fighters'), goalEl: q('.oh-goal'), net: q('.oh-net'), speedEl: q('.oh-speed'), pushEl: q('.oh-push'), feedEl: q('.oh-feed'), bigEl: q('.oh-big'),
+      topEl: q('.oh-top'), modeEl: q('.oh-mode'), timeEl: q('.oh-time'), fightersEl: q('.oh-fighters'), goalEl: q('.oh-goal'), net: q('.oh-net'), speedEl: q('.oh-speed'), pushEl: q('.oh-push'), feedEl: q('.oh-feed'), bigEl: q('.oh-big'),
       dir: q('.oh-dir'), hurtEl: q('.oh-hurt'), log: q('.oh-log'), input: q('input'), hpEl: q('.oh-hp'), help: q('.oh-help'), coinsEl: q('.oh-coins'), board: q('.oh-board')
     });
     this.lastDraw = 0;
@@ -69,11 +73,23 @@ export class OnlineHud {
     setTimeout(() => node.remove(), ms);
   }
   feed(text) { this.addLine(this.feedEl, el('div', 'oh-line', text), 6, 5000); }
-  kill(by, victim, w, mine) {
+  // What my hit did, next to the crosshair: how much, and where
+  damage(n, part, dead) {
+    const e = el('div', `od${part === 'head' ? ' head' : ''}${dead ? ' dead' : ''}`), box = this.root.querySelector('.oh-damage');
+    e.append(el('b', '', String(n)), el('span', '', PART[part] ? t(PART[part]) : ''));
+    this.side = -(this.side || 1);
+    e.style.left = `${this.side * (30 + Math.random() * 14)}px`;
+    e.style.top = `${-34 - (box.children.length >> 1) * 24}px`;
+    box.append(e);
+    while (box.children.length > 5) box.firstChild.remove();
+    e.animate([{ opacity: 0, transform: 'translate(-50%, 6px) scale(1.35)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%, -14px)', offset: 0.6 }, { opacity: 0, transform: 'translate(-50%, -34px)' }], { duration: 900, easing: 'ease-out' }).onfinish = () => e.remove();
+  }
+  kill(by, victim, w, mine, head) {
     const line = el('div', `oh-line${mine ? ' mine' : ''}`);
     const name = (p) => { const s = el('b', '', p.name); s.style.color = p.color; return s; };
     if (by) line.append(name(by));
     line.append(el('span', '', w === 'fall' ? (by ? t('pushed') : '') : t(weaponDef(w)?.name || '')));
+    if (head) line.append(el('i', 'oh-head', t('HEAD')));
     if (victim) line.append(name(victim));
     if (!by) line.append(el('span', '', t('fell')));
     this.addLine(this.feedEl, line, 6, 5000);
@@ -91,6 +107,13 @@ export class OnlineHud {
     this.bigEl.classList.add('on');
     clearTimeout(this.bigTimer);
     this.bigTimer = setTimeout(() => this.bigEl.classList.remove('on'), ms);
+  }
+  // A new level: a badge that drops in at the top
+  level(n, pay) {
+    const box = this.root.querySelector('.oh-level'), [badge, title, sub] = box.children;
+    badge.textContent = n; title.textContent = t('Level up'); sub.textContent = `+${coins(pay)}`;
+    box.getAnimations().forEach(a => a.cancel());
+    box.animate([{ opacity: 0, transform: 'translate(-50%, -26px) scale(0.9)' }, { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.08 }, { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.88 }, { opacity: 0, transform: 'translate(-50%, -12px)' }], { duration: 3800, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
   hurt(from, me, yaw) {
     this.hurtEl.getAnimations().forEach(a => a.cancel());
@@ -120,16 +143,20 @@ export class OnlineHud {
     const set = (e, v) => { if (e.textContent !== v) e.textContent = v; };
     const left = g.endsAt ? g.endsAt - now : 0;
     const booth = g.free && r.booths[boothOf(g.zone)];
-    if (g.free && g.follow) set(this.timeEl, '');
+    if ((g.free && g.follow) || (r.wave && r.phase === 'live')) set(this.timeEl, '');
     else if (booth?.by) set(this.timeEl, clock(booth.left - (now - g.roomAt)));
     else if ((g.free ? r.phase === 'lobby' : r.phase === 'live' && MODES[r.mode].course) && g.runStart) set(this.timeEl, secs(Math.max(0, now - g.runStart)));
     else set(this.timeEl, g.endsAt ? clock(left) : '');
     if (g.free && g.zone === 'arcade' && !g.follow) set(this.goalEl, g.arcade.status());
     set(this.net, `${g.ping} ms  ·  ${g.app.currentFps} FPS`);
     // Bunny hopping: how fast am I?
-    const v = Math.hypot(g.body.vx, g.body.vz), hop = !g.pvp && !g.follow && (!!g.course || v > MOVE.speed + 0.2);
+    const v = Math.hypot(g.body.vx, g.body.vz), hop = !g.follow && (!!g.course || v > MOVE.speed + 0.2);
     this.speedEl.classList.toggle('hidden', !hop);
-    if (hop) { set(this.speedEl, `${v.toFixed(1)} m/s`); this.speedEl.classList.toggle('fast', v > MOVE.speed + 0.2); }
+    if (hop) {
+      set(this.speedEl.firstChild, v.toFixed(1));
+      this.speedEl.querySelector('u').style.transform = `scaleX(${Math.min(1, v / (g.course?.surf ? 50 : MOVE.bhopMax))})`;
+      this.speedEl.classList.toggle('fast', v > MOVE.speed + 0.2);
+    }
     // Countdown before a match, a round, or a respawned run
     const wait = r.phase === 'starting' ? left : frozen ? g.freezeUntil - now : 0;
     const n = wait > 0 ? Math.ceil(wait / 1000) : 0;
@@ -147,14 +174,21 @@ export class OnlineHud {
     }
   }
 
+  // The keys of this place: for a while after they change, and as long as Tab is held
+  showHelp() {
+    this.help.classList.remove('gone');
+    clearTimeout(this.helpTimer);
+    this.helpTimer = setTimeout(() => this.help.classList.add('gone'), this.game.course ? 9000 : 14000);
+  }
+
   modeName() { const r = this.game.room, m = MODES[r.mode]; return t(m.name) + (m.versus ? ` ${r.size}` : ''); }
 
   // For everyone watching: who is alive and how much health they have
   fighters() {
-    const g = this.game, r = g.room, show = r.phase === 'live' && MODES[r.mode].pvp && (g.spec || (MODES[r.mode].versus && !g.alive));
+    const g = this.game, r = g.room, show = r.phase === 'live' && MODES[r.mode].pvp && (g.spec || ((MODES[r.mode].versus || MODES[r.mode].waves) && !g.alive));
     this.fightersEl.classList.toggle('hidden', !show);
     if (!show) return;
-    this.fightersEl.replaceChildren(...r.players.filter(p => !p.spec).sort((a, b) => a.team - b.team).map(p => {
+    this.fightersEl.replaceChildren(...r.players.filter(p => !p.spec && !(r.wave && p.bot)).sort((a, b) => a.team - b.team).map(p => {
       const chip = el('div', `of-chip${p.alive ? '' : ' out'}${p.id === g.follow ? ' on' : ''}`), bar = el('i');
       const name = el('b', '', p.name), fill = el('u');
       name.style.color = fill.style.background = g.color(p);
@@ -177,7 +211,8 @@ export class OnlineHud {
       return t('{0} of {1} players', r.players.filter(p => !p.bot).length, r.max);
     }
     if (r.phase === 'end') return r.result ? t(r.result.title, r.result.name) : '';
-    if (r.teams) return t('Red {0}  :  {1} Blue   (to {2})', r.teams[0], r.teams[1], m.limit) + (g.spec ? `   ${t('(watching)')}` : '');
+    if (r.wave) return r.wave.n ? `${t('Wave {0} of {1}', r.wave.n, m.limit)}   ${r.wave.left ? t('{0} to go', r.wave.left) : ''}`.trim() : t('They are coming');
+    if (r.teams) return t('to {0}', m.limit) + (g.spec ? `   ${t('(watching)')}` : ''); // the points stand left and right of it
     if (m.course) return t('Checkpoint {0} of {1}', me.cp, MAPS[r.map].checkpoints.length) + (me.ft ? `   ${t('best {0}', secs(me.ft))}` : '');
     if (r.mode === 'training') return t('You {0}', me.score);
     const top = Math.max(0, ...r.players.filter(p => p !== me).map(p => p.score));
@@ -203,16 +238,19 @@ export class OnlineHud {
     this.input.placeholder = t('Say something, Enter to send');
     this.input.setAttribute('aria-label', t('Chat message'));
     this.goalEl.textContent = this.goal();
+    [this.topEl.firstChild, this.topEl.lastChild].forEach((e, i) => { e.textContent = !room && r.teams ? r.teams[i] : ''; });
+    const helped = this.help.textContent;
     this.help.textContent = t(room ? (g.follow ? 'F next player   E join in   Mouse look around'
-      : SIDES.includes(g.zone) ? 'T restart   V look at the knife   X hide it   L song lyrics   B back to the hall   F watch others   Enter chat   Tab players'
-        : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   F watch others   Enter chat   Tab players'
+      : SIDES.includes(g.zone) ? 'T restart   V look at the knife   X hide it   L song lyrics   B back to the hall   H dance   F watch others   Enter chat   Tab players'
+        : g.zone === 'casino' ? 'Click or E press a button   B back to the hall   H dance   F watch others   Enter chat   Tab players'
         : g.zone === 'arcade' ? (g.arcade.seat ? 'Mouse or W S slide the men   Click kick   E stand up' : 'Hold left click, let go to throw   E press a button   B back to the hall   F watch others   Tab players')
-        : g.zone !== 'hall' ? 'B back to the hall   F watch others   1 2 3 or wheel: weapon   G choose weapons   Enter chat   Tab players'
-          : 'WASD move   Space jump   Shoot or press E on a board   F watch others   Enter chat   Tab players   Esc menu')
+        : g.zone !== 'hall' ? 'B back to the hall   H dance   F watch others   1 2 3 or wheel: weapon   G choose weapons   Enter chat   Tab players'
+          : 'WASD move   Space jump   Shoot or press E on a board   H dance   F watch others   Enter chat   Tab players   Esc menu')
       : g.watching ? (g.spec ? 'WASD walk around   F or click: follow a fighter, then back to the glass' : 'F or click: next player   Mouse: look around')
         : MODES[r.mode].course ? 'Space jump   T restart   V look at the knife   X hide it   L song lyrics   Tab times   Enter chat' : '');
-    if (g.course && !g.follow) this.help.textContent += `\n${t('Hold Space, then only A or D and turn the mouse the same way: every hop is faster')}\n${t('Pink edges: you can push friends there with E or a click')}`;
+    if (g.course && !g.follow) this.help.textContent += `\n${g.course.surf ? t('Hold A or D towards the ramp and turn the mouse along it. Do not hold W') + ((g.course.level ?? r.level) === 'easy' ? `\n${t('Easy: without a key the ramp holds you by itself')}` : '') : `${t('Hold Space, then only A or D and turn the mouse the same way: every hop is faster')}\n${t('Pink edges: you can push friends there with E or a click')}`}`;
     this.help.textContent = keyed(this.help.textContent, t);
+    if (this.help.textContent !== helped) this.showHelp();
     this.fighters();
     this.showBoard(this.boardOpen);
     if (g.app.isPaused) this.fillMenu();
@@ -225,21 +263,23 @@ export class OnlineHud {
     if (!r) return;
     const end = r.phase === 'end';
     this.board.classList.toggle('hidden', !open && !end);
+    if (open) this.showHelp();
     if (!open && !end) return;
     this.board.replaceChildren();
     if (end && r.result) this.board.append(el('div', 'ob-why', t(r.result.why || 'Match over')), el('h2', 'ob-title', t(r.result.title, r.result.name)));
     else this.board.append(el('h2', 'ob-title', r.name));
     const free = g.free, race = !free && MODES[r.mode].course, order = free ? null : r.result?.order;
-    const list = [...r.players].sort((a, b) => order ? (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99
+    const list = r.players.filter(p => !(r.wave && p.bot)).sort((a, b) => order ? (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99
       : race ? (a.ft || 1e12) - (b.ft || 1e12) || b.cp - a.cp : b.score - a.score);
     const table = el('table', 'profile-table'), head = el('tr');
-    for (const h of ['Player', ...(free ? ['Coins'] : []), free ? 'Place' : race ? 'Time' : 'Score', ...(!free && MODES[r.mode].pvp ? ['Kills', 'Deaths'] : []), 'Ping']) head.append(el('th', '', t(h)));
+    for (const h of ['Player', 'Level', ...(free ? ['Coins'] : []), free ? 'Place' : race ? 'Time' : 'Score', ...(!free && MODES[r.mode].pvp ? ['Kills', 'Deaths'] : []), 'Ping']) head.append(el('th', '', t(h)));
     table.append(head);
     for (const p of list) {
       const tr = el('tr', p.id === g.id ? 'me' : ''), name = el('td', '', p.name + (p.id === r.host ? `  ${t('(host)')}` : ''));
       name.style.color = g.color(p);
-      if (free) tr.append(name, el('td', '', coins(p.coins || 0)));
-      tr.append(...(free ? [] : [name]), el('td', '', free ? this.place(g.zoneOf(p.id)) : race ? (p.ft ? t('{0} s', secs(p.ft)) : t('checkpoint {0}', p.cp)) : String(p.score)));
+      tr.append(name, el('td', 'ob-level', p.lvl ? String(p.lvl) : ''));
+      if (free) tr.append(el('td', '', coins(p.coins || 0)));
+      tr.append(el('td', '', free ? this.place(g.zoneOf(p.id)) : race ? (p.ft ? t('{0} s', secs(p.ft)) : t('checkpoint {0}', p.cp)) : String(p.score)));
       if (!free && MODES[r.mode].pvp) tr.append(el('td', '', String(p.k)), el('td', '', String(p.d)));
       tr.append(el('td', '', p.bot ? '' : p.lag ? t('no connection') : p.spec ? t('watching') : `${p.ping} ms`));
       table.append(tr);
@@ -316,7 +356,7 @@ export class OnlineHud {
       if (mode.versus) pick(t('How many against how many'), 'size', 'vs', SIZES.map(x => [x, x]), r.size);
       if (mode.course) pick(t('Difficulty'), 'level', 'vd', Object.entries(LEVELS).map(([id, l]) => [id, l.name]), r.level);
       if (mode.pvp || r.mode === 'training') {
-        if (!mode.versus) pick(t('Bots'), 'bots', 'vb', BOTS.map(n => [String(n), String(n)]), r.bots);
+        if (!mode.versus && !mode.waves) pick(t('Bots'), 'bots', 'vb', BOTS.map(n => [String(n), String(n)]), r.bots);
         pick(t('Bot level'), 'skill', 'vk', Object.entries(SKILLS), r.skill);
       }
       const maps = el('div', 'om-maps');

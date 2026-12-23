@@ -5,21 +5,25 @@ import * as THREE from 'three';
 import { SkyLyrics, listenToMusic, lyricsSettings, setLyrics } from './lyrics.js';
 import { MODES, MAPS, courseMap, PUSH, canPush, pushSpot, KNIFE_REACH } from '../../shared/maps.mjs';
 import { LOBBY, SIDES, zoneOf, inStart, spotIn } from '../../shared/freeroom.mjs';
-import { PLAYER, TICK, newBody, stepPlayer, rayWorld, rayBox, hitbox } from '../../shared/physics.mjs';
+import { PLAYER, MOVE, TICK, newBody, stepPlayer, rayWorld, rayBox, rayBody, hitbox } from '../../shared/physics.mjs';
 import { settingsManager } from '../core/SettingsManager.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { World, Rig } from './world.js';
 import { Casino } from './casino.js';
 import { Arcade } from './arcade.js';
 import { Gates } from './gates.js';
+import { Pet } from './pets.js';
+import { DANCE_MS } from './dances.js';
+import { boom, LOUD } from '../core/booms.js';
 import { ITEMS, CZ } from '../../shared/casino.mjs';
 import { wallet, saveWallet, worn } from '../core/wallet.js';
 import { gameKey, keyed } from '../core/keys.js';
+import { WEAPON_DEFINITIONS } from '../weapons/WeaponDefinitions.js';
 import { OnlineHud } from './OnlineHud.js';
 import { PeerSocket, isCode } from './p2p.js';
 import { t as tr } from '../core/i18n.js'; // `t` is a distance or a time in here
 
-export const PROTOCOL = 10;
+export const PROTOCOL = 13;
 export const DEFAULT_PORT = 27900;
 const SEND_MS = 1000 / 60;
 const CUT_MS = 800, GONE_MS = 10000; // no word from the room: stand still, then give up
@@ -88,6 +92,7 @@ class OnlineGame {
     this.body = newBody();
     this.prev = { x: 0, y: 0, z: 0 };
     this.acc = 0;
+    this.turning = 0;               // how fast the view turns to the right, radians a second
     this.stepUp = 0;                // smooths the camera over stairs
     this.life = 0;
     this.alive = false;
@@ -143,13 +148,16 @@ class OnlineGame {
   leave(why = '') {
     if (this.closed) return;
     this.closed = true;
+    soundManager.wind(0);
     clearInterval(this.pinger);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     this.ws.close();
     this.hud.remove();
     this.app.exitOnline(why);
-    this.remotes.forEach(r => r.rig.remove());
+    this.remotes.forEach(r => { r.rig.remove(); r.pet?.remove(); });
+    this.pet?.remove();
+    this.self?.remove();
     this.casino.dispose();
     this.arcade.dispose();
     this.gates.dispose();
@@ -175,6 +183,8 @@ class OnlineGame {
       case 'hurt': {
         const v = this.player(m.id);
         if (v) { v.hp = m.hp; this.hud.fighters(); }
+        this.remotes.get(m.id)?.rig.flinch(m.b);
+        if (m.by === this.id && m.id !== this.id) this.hud.damage(m.d, m.b, !m.hp);
         if (m.id === this.id) { this.hp = m.hp; this.hud.hurt(this.remotes.get(m.by)?.rig.last, this.body, this.app.cameraYaw); }
         return;
       }
@@ -220,11 +230,24 @@ class OnlineGame {
         this.hud.big(tr('{0} hits', m.score), tr('{0}% accuracy', m.hit) + (m.best ? `  ·  ${tr('New record')}` : ''), 3500);
         soundManager.playGameOver();
         return;
+      case 'dance':
+        if (m.id !== this.id) { const rig = this.remotes.get(m.id)?.rig; if (m.d) rig?.dance(m.d); else rig?.stopDance(); }
+        else if (m.d) this.startDance(m.d);
+        return;
+      case 'level':
+        this.hud.level(m.n, m.coins);
+        soundManager.playCasino('big', 0.7);
+        return;
+      case 'wave':
+        if (m.done) { this.hud.big(tr('Wave {0} survived', m.n), m.n < this.mode.limit ? tr('Take a breath, the next one is coming') : '', 3500); soundManager.playGameOver(); }
+        else { this.hud.big(tr('Wave {0}', m.n), tr(m.n === this.mode.limit ? 'The last one' : 'They are coming'), 2600); soundManager.playZombie(); }
+        return;
       case 'wallet': // `due` is money that already belongs to me but is still spinning
-        saveWallet({ coins: m.coins + m.due, own: m.own, wear: m.wear });
+        saveWallet({ coins: m.coins + m.due, own: m.own, wear: m.wear, xp: m.xp });
         this.purse = m.coins;
+        this.stat = m.stat;
         this.hud.money(m.coins, m.d, m.why);
-        if (m.d > 0 && m.why) soundManager.playCasino(m.d >= 2000 ? 'big' : 'win', 0.8);
+        if (m.d > 0 && m.why && m.why !== 'Level up') soundManager.playCasino(m.d >= 2000 ? 'big' : 'win', 0.8);
         this.casino.refresh();
         return;
       case 'arc': return this.arcade.receive(m);
@@ -232,7 +255,13 @@ class OnlineGame {
       case 'pong': this.ping = Math.round(now - m.c); return;
       case 'chat': { const p = this.player(m.id); if (p) this.hud.chat(p.name, this.color(p), m.text); return; }
       case 'notice': return this.hud.feed(tr(m.text, ...(m.args || []).map(a => MODE_NAMES.has(a) ? tr(a) : a)));
-      case 'left': this.remotes.get(m.id)?.rig.remove(); this.remotes.delete(m.id); return;
+      case 'load': {
+        const r = this.remotes.get(m.id), def = WEAPON_DEFINITIONS[m.w];
+        if (!r?.here || !def) return;
+        r.rig.reload(def.reloadTime);
+        return this.hear(r.rig.last, 3, () => soundManager.playReload(def.reloadTime, m.w === 'sheriff'));
+      }
+      case 'left': { const r = this.remotes.get(m.id); r?.rig.remove(); r?.pet?.remove(); this.remotes.delete(m.id); return; }
     }
   }
 
@@ -255,6 +284,7 @@ class OnlineGame {
     this.room = m;
     this.roomAt = now;
     this.endsAt = m.left ? now + m.left : 0;
+    if (m.phase === 'starting') this.world.prepare(MAPS[m.map]);
     if (this.world.map !== this.map) {
       this.app.particleSystem.clearAll();
       this.world.load(this.map);
@@ -264,12 +294,13 @@ class OnlineGame {
       if (p.id === this.id) continue;
       let r = this.remotes.get(p.id);
       if (!r) this.remotes.set(p.id, r = { rig: new Rig(this.world.scene, p.name, p.color), buf: [], offset: Infinity, jitter: 0 });
-      r.rig.setLook(p.name, this.color(p), this.mode.versus ? { ...p.wear, outfit: '', back: '' } : p.wear); // teams must stay easy to tell apart
+      r.rig.setLook(p.name, this.color(p), this.inMatch && this.mode.teams && !this.mode.coop ? { ...p.wear, outfit: '', back: '', team: true } : p.wear); // teams must stay easy to tell apart
       r.wear = p.wear;
       r.knife = p.kn;
+      r.gun = p.gun;
       r.show = p.alive || p.spec; // spectators stand behind the glass
       const pvp = m.phase === 'live' && this.mode.pvp;
-      r.rig.label.visible = !pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team); // enemy names would give away positions
+      r.rig.label.visible = !r.rig.dead && (!pvp || p.spec || !!this.me?.spec || (!!p.team && p.team === this.me?.team)); // enemy names would give away positions
     }
     if (!this.free) { this.casino.show(false); this.arcade.hide(); this.gates.hide(); }
     if (this.free) {
@@ -295,8 +326,10 @@ class OnlineGame {
     if (m.id !== this.id) {
       const r = this.remotes.get(m.id);
       if (r) r.buf.length = 0;
+      if (this.mode.waves && this.player(m.id)?.bot) this.app.particleSystem.createTargetExplosion(_a.set(m.p[0], m.p[1] + 0.9, m.p[2]), 0x8fd14f, 20);
       return;
     }
+    this.endDance();
     const app = this.app;
     this.life = m.life;
     this.spec = m.spec;
@@ -326,6 +359,7 @@ class OnlineGame {
   get pvp() { return this.inMatch && !!this.mode.pvp; }
 
   teleport(x, y, z, yaw, pitch = 0) {
+    this.endDance();
     this.body = newBody(x, y, z);
     this.prev = { x, y, z };
     this.acc = 0;
@@ -337,21 +371,27 @@ class OnlineGame {
 
   onKill(m) {
     const v = this.player(m.id), k = this.player(m.by);
-    this.hud.kill(k && { name: k.name, color: this.color(k) }, v && { name: v.name, color: this.color(v) }, m.w, m.by === this.id || m.id === this.id);
+    if (!this.mode.waves || !v?.bot) this.hud.kill(k && { name: k.name, color: this.color(k) }, v && { name: v.name, color: this.color(v) }, m.w, m.by === this.id || m.id === this.id, m.head);
     if (m.id === this.id) {
       this.alive = false;
       this.hp = 0;
       this.app.weaponController.stopShooting();
       if (this.app.weaponController.isAds) this.app.toggleADS(false);
       this.deadAt = performance.now();
-      this.hud.big(k ? tr('{0} got you', k.name) : tr('You fell'), this.mode.versus ? tr('You watch until the round is over') : tr('Back in a moment'), 2000);
+      this.hud.big(k ? tr('{0} got you', k.name) : tr('You fell'), tr(this.mode.versus ? 'You watch until the round is over' : this.mode.waves ? 'You are back after this wave' : 'Back in a moment'), 2000);
     } else {
       const r = this.remotes.get(m.id);
       if (r) {
+        if (r.rig.root.visible) {
+          const p = r.rig.last, walls = this.world.walls, down = rayWorld({ x: p.x, y: p.y + 0.6, z: p.z }, { x: 0, y: -1, z: 0 }, walls, 30);
+          r.rig.die(m.by === this.id ? this.body : this.remotes.get(m.by)?.rig.last, !!m.head, down.box ? p.y + 0.6 - down.t : p.y - 30, (x, z) => rayWorld({ x: p.x, y: p.y + 0.5, z: p.z }, { x, y: 0, z }, walls, 4).t);
+        }
         r.show = false;
-        this.app.particleSystem.createTargetExplosion(_a.copy(r.rig.last).setY(r.rig.last.y + 1), r.rig.color, 40);
+        const at = _a.copy(r.rig.last).setY(r.rig.last.y + 1.1).clone(), fx = m.by === this.id ? wallet().wear.boom : this.remotes.get(m.by)?.wear?.boom;
+        if (!boom(this.app.particleSystem, fx, at)) this.app.particleSystem.createTargetExplosion(at, r.rig.color, 14);
+        else if (LOUD.has(fx)) this.hear(at, 14, () => soundManager.playBoom(fx));
       }
-      if (m.by === this.id) { this.hud.big('', tr('You got {0}', v?.name), 1200); soundManager.playHitSound(true); }
+      if (m.by === this.id) { if (!this.mode.waves) this.hud.big('', tr('You got {0}', v?.name), 1200); soundManager.playHitSound(true); }
     }
   }
 
@@ -371,14 +411,19 @@ class OnlineGame {
   }
 
   weaponChanged() {
-    this.send({ t: 'hold', k: !!this.app.weaponController.knife });
+    const wc = this.app.weaponController;
+    this.send({ t: 'hold', k: !!wc.knife, w: wc.currentWeaponId });
   }
+
+  // Everybody sees and hears me change the magazine
+  reloads() { this.send({ t: 'load', w: this.app.weaponController.currentWeaponId }); }
 
   // ---------- shooting ----------
   trigger() {
     this.freshTrigger = true;
     if (this.watching) this.nextFollow();
     if (this.app.isPaused) return;
+    if (this.dancing) return this.endDance();
     if (this.course) { this.shove(); return this.app.weaponController.swing(false, true); }
     if (!this.free) return;
     if (this.app.weaponController.knife && this.aimed?.item) this.press(); // a knife does not reach the boards
@@ -394,7 +439,7 @@ class OnlineGame {
     const sin = -Math.sin(this.app.cameraYaw), cos = -Math.cos(this.app.cameraYaw);
     let best = 0, near = PUSH.reach;
     for (const [id, r] of this.remotes) {
-      if (!r.rig.root.visible) continue;
+      if (!r.here) continue;
       const p = r.rig.last, dx = p.x - b.x, dz = p.z - b.z, far = Math.hypot(dx, dz);
       if (far < near && dx * sin + dz * cos > far * 0.3 && canPush(map, me, [p.x, p.y, p.z])) { best = id; near = far; }
     }
@@ -416,13 +461,44 @@ class OnlineGame {
     soundManager.playUIClick();
   }
 
+  // ---------- dancing ----------
+  // You see yourself from outside meanwhile. The room says when it starts, so the others see the same
+  startDance(id) {
+    if (this.dancing || !this.alive || this.follow || this.arcade.busy) return;
+    this.self ??= new Rig(this.world.scene, '', this.me.color);
+    this.self.setLook('', this.me.color, wallet().wear);
+    this.self.label.visible = false;
+    this.self.dance(id);
+    this.dancing = { at: performance.now(), yaw: this.app.cameraYaw };
+    this.app.weaponController.stopShooting();
+    if (this.app.weaponController.isAds) this.app.toggleADS(false);
+    this.app.cameraYaw += Math.PI; // from the front
+    this.app.cameraPitch = -0.12;
+  }
+  endDance() {
+    if (!this.dancing) return;
+    this.app.cameraYaw = this.dancing.yaw;
+    this.app.cameraPitch = 0;
+    this.dancing = null;
+    this.self.stopDance();
+    this.self.root.visible = false;
+    this.send({ t: 'dance', on: false });
+  }
+
+  // Whoever has a pet is followed by it, except in a fight: there it would give away where you are
+  walkPet(o, wear, show, p, yaw, air, delta) {
+    const id = (show && (this.free || this.mode.course) && wear?.pet) || '';
+    if ((o.pet?.id || '') !== id) { o.pet?.remove(); o.pet = id ? new Pet(this.world.scene, id) : null; }
+    o.pet?.update(p, yaw, air, delta);
+  }
+
   // ---------- watching ----------
   // Behind the glass, or dead until the next round of a versus match
-  get watching() { return this.inMatch && (this.spec || (!this.alive && !!this.mode.versus && performance.now() - this.deadAt > 1200)); }
+  get watching() { return this.inMatch && (this.spec || (!this.alive && !!(this.mode.versus || this.mode.waves) && performance.now() - this.deadAt > 1200)); }
 
   // Next living fighter; after the last one a spectator is back in the viewing room
   nextFollow() {
-    const list = this.room.players.filter(p => p.alive && !p.spec && p.id !== this.id && this.remotes.get(p.id)?.rig.root.visible).map(p => p.id);
+    const list = this.room.players.filter(p => p.alive && !p.spec && p.id !== this.id && !(this.mode.waves && p.bot) && this.remotes.get(p.id)?.here).map(p => p.id);
     if (!this.spec && this.me?.team) list.sort((a, b) => (this.player(b).team === this.me.team) - (this.player(a).team === this.me.team));
     this.follow = list[list.indexOf(this.follow) + 1] || (this.spec || this.free ? 0 : list[0] || 0);
     this.hud.refresh();
@@ -469,20 +545,23 @@ class OnlineGame {
     else if (!this.watching) return false;
     else if ((!this.spec && !this.follow) || (this.follow && !this.player(this.follow)?.alive)) { this.follow = 0; this.nextFollow(); }
     const r = this.remotes.get(this.follow);
-    if (!r?.rig.root.visible) return false;
-    const app = this.app, cos = Math.cos(app.cameraPitch), p = r.rig.last;
+    if (!r?.here) return false;
+    this.orbit(r.rig.last);
+    return true;
+  }
+  orbit(p) {
+    const app = this.app, cos = Math.cos(app.cameraPitch);
     const o = { x: p.x, y: p.y + 1.75, z: p.z };
     const d = { x: Math.sin(app.cameraYaw) * cos, y: -Math.sin(app.cameraPitch), z: Math.cos(app.cameraYaw) * cos };
     const back = Math.max(0.3, Math.min(3.4, rayWorld(o, d, this.world.walls).t - 0.25));
     app.camera.position.set(o.x + d.x * back, o.y + d.y * back, o.z + d.z * back);
-    return true;
   }
 
   // The knife does not need an exact aim: whoever is close and in front of it
   inReach(o, d) {
     let best = KNIFE_REACH, hit = null;
     for (const [id, r] of this.remotes) {
-      if (!r.rig.root.visible) continue;
+      if (!r.here) continue;
       const p = r.rig.last, box = hitbox(p.x, p.y, p.z), x = p.x - o.x, z = p.z - o.z, far = Math.hypot(x, z);
       const t = Math.min(rayBox(o, d, box), far > 0.01 && (x * d.x + z * d.z) / far / (Math.hypot(d.x, d.z) || 1) > 0.8 && Math.abs(p.y - o.y + PLAYER.eye) < 1.4 ? Math.max(0, far - 0.35) : Infinity);
       if (t < best && !(rayWorld(o, { x: x / (far || 1), y: 0, z: z / (far || 1) }, this.world.walls, far).t < far)) { best = t; hit = { id, r }; }
@@ -498,6 +577,7 @@ class OnlineGame {
     if (hit) {
       ps.createHitSparks(end, _n.copy(d).negate(), hit.r.rig.color, 12);
       soundManager.playKnife('flesh');
+      this.app.weaponController.knife?.hit(false);
       if (this.room.phase === 'live' && (this.mode.pvp || p?.bot) && p?.alive && !p.spec && !(p.team && p.team === this.me.team)) {
         this.send({ t: 'hit', id: hit.id, w, c: r3(performance.now()) });
         this.app.showHitMarker();
@@ -506,6 +586,7 @@ class OnlineGame {
       _n.set(0, 0, 0)[wall.axis] = wall.sign;
       ps.createHitSparks(end, _n, 0xffaa44, 8);
       soundManager.playKnife('wall');
+      this.app.weaponController.knife?.hit(true);
     }
   }
 
@@ -517,9 +598,9 @@ class OnlineGame {
     const wall = rayWorld(o, d, this.world.walls);
     let best = wall.t, hit = null;
     for (const [id, r] of this.remotes) {
-      if (!r.rig.root.visible) continue;
-      const p = r.rig.last, t = rayBox(o, d, hitbox(p.x, p.y, p.z));
-      if (t < best) { best = t; hit = { id, r }; }
+      if (!r.here) continue;
+      const p = r.rig.last, h = rayBody(o, d, p.x, p.y, p.z, r.rig.root.rotation.y);
+      if (h.t < best) { best = h.t; hit = { id, r, part: h.part }; }
     }
     for (const t of this.world.targets.values()) {
       const c = _a.copy(t.mesh.position).sub(o), along = c.dot(d), off = c.lengthSq() - along * along;
@@ -537,9 +618,9 @@ class OnlineGame {
       const p = this.player(hit.id);
       ps.createHitSparks(end, _n.copy(d).negate(), hit.r.rig.color, 10);
       if (this.room.phase === 'live' && (this.mode.pvp || p?.bot) && p?.alive && !p.spec && !(p.team && p.team === this.me.team)) {
-        this.send({ t: 'hit', id: hit.id, w: this.app.weaponController.currentWeaponId, c: r3(performance.now()) });
-        this.app.showHitMarker();
-        soundManager.playHitSound();
+        this.send({ t: 'hit', id: hit.id, w: this.app.weaponController.currentWeaponId, b: hit.part, c: r3(performance.now()) });
+        this.app.showHitMarker(hit.part === 'head');
+        soundManager.playHitSound(hit.part === 'head');
       }
     } else if (hit?.target) {
       const t = hit.target;
@@ -562,15 +643,16 @@ class OnlineGame {
 
   onRemoteShot(m) {
     const r = this.remotes.get(m.id);
-    if (!r?.rig.root.visible) return;
+    if (!r?.here) return;
     const rig = r.rig, yaw = rig.root.rotation.y, ps = this.app.particleSystem;
     if (m.w === 'knife' || m.w === 'stab') {
       rig.kick = -0.32;
+      if (r.knife === 2) return this.hear(rig.last, 5, () => soundManager.playZombie(true));
       return this.hear(rig.last, 4, () => soundManager.playKnife(m.w === 'stab' ? 'stab' : 'swing'));
     }
     const from = new THREE.Vector3(rig.last.x - Math.sin(yaw) * 0.7, rig.last.y + 1.3, rig.last.z - Math.cos(yaw) * 0.7);
     const to = new THREE.Vector3(...m.e);
-    rig.kick = 0.07;
+    rig.kick = 0.07; r.gun = m.w; rig.busy = 0;
     ps.createTracer(from, to, ITEMS[r.wear?.trail]?.c);
     // Not right in front of your eyes: sparks there would cover the screen
     if (to.distanceTo(this.app.camera.position) > 2) ps.createHitSparks(to, _n.copy(from).sub(to).normalize(), 0xffaa44, 6);
@@ -594,6 +676,16 @@ class OnlineGame {
     rig.steps = n; rig.wasAir = rig.air;
   }
 
+  // My own steps and landings, quietly
+  ownSteps(wc) {
+    const b = this.body, n = Math.floor(wc.step / Math.PI), landed = b.ground && this.wasUp, hard = this.fellAt < -9;
+    if (!this.follow && this.alive && b.ground && (landed ? this.fellAt < -4 : n !== this.stepNo && wc.move.speed > 4.2 && !(this.course?.surf && wc.move.speed > 7.5))) {
+      soundManager.playAt(b, hard ? 1.4 : 0.9, false, () => soundManager.playStep(landed));
+    }
+    this.stepNo = n; this.wasUp = !b.ground;
+    if (!b.ground) this.fellAt = b.vy;
+  }
+
   // ---------- input ----------
   // Returns true when the key belongs to the online game
   key(e) {
@@ -615,6 +707,11 @@ class OnlineGame {
       }
       if (e.code === 'KeyB') { this.goTo('hall'); return true; }
       if (e.code === 'KeyT') { if (this.course) this.goTo(this.zone); return true; }
+    }
+    if (e.code === 'KeyH') {
+      if (this.dancing) this.endDance();
+      else if (this.alive && !this.follow && !this.arcade.busy && this.body.ground && !(this.pvp && this.room.phase === 'live')) this.send({ t: 'dance', on: true });
+      return true;
     }
     if (e.code === 'KeyF' && this.watching) { this.nextFollow(); return true; }
     if (e.code === 'KeyE' && this.course) { this.shove(); return true; }
@@ -649,9 +746,12 @@ class OnlineGame {
       if (cut) this.hud.big(tr('Connection problem'), tr('You can move again as soon as it is back'), GONE_MS);
       else this.hud.big('', '', 0);
     }
+    const f = act ? (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown')) : 0;
+    const s = act ? (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')) : 0;
     const waiting = now < this.freezeUntil, frozen = waiting || cut;
     const parkour = this.free ? this.zone === 'casino' || this.zone === 'arcade' || SIDES.includes(this.zone) || !!this.follow : !!this.mode.course || this.spec; // no gun
-    wc.disabled = !this.alive || frozen || parkour || !act;
+    if (this.dancing && (now - this.dancing.at > DANCE_MS || !this.alive || this.follow || !this.self.dancing || (act && (f || s || k.has('Space'))))) this.endDance();
+    wc.disabled = !this.alive || frozen || parkour || !act || !!this.dancing;
     wc.fairRecoil = this.pvp;
     // Fights reward stopping before you shoot. The AWP is only accurate through the scope.
     const speed = Math.hypot(this.body.vx, this.body.vz), awp = wc.currentWeaponId === 'awp';
@@ -659,24 +759,27 @@ class OnlineGame {
     // On a course the knife is in your hand, unless you put it away (X)
     const running = !!this.course && !this.follow && !this.spec;
     if (running !== this.onCourse) { this.onCourse = running; this.giveWeapon(); }
-    const hide = !this.alive || (running ? !!settingsManager.get('hideKnife') : parkour);
+    const hide = !this.alive || !!this.dancing || (running ? !!settingsManager.get('hideKnife') : parkour);
     if (wc.meshHidden !== hide) {
       wc.setMeshHidden(hide);
       if (!hide) this.giveWeapon();
     }
     if (this.noAmmo !== (hide || running)) app.ammoBoxEl.classList.toggle('hidden', this.noAmmo = hide || running);
 
-    const f = act ? (k.has('KeyW') || k.has('ArrowUp')) - (k.has('KeyS') || k.has('ArrowDown')) : 0;
-    const s = act ? (k.has('KeyD') || k.has('ArrowRight')) - (k.has('KeyA') || k.has('ArrowLeft')) : 0;
     const sin = Math.sin(app.cameraYaw), cos = Math.cos(app.cameraYaw);
     const cam = app.camera.position;
+    // How fast the view turns to the right, radians a second, over the last few frames
+    this.turning += ((delta > 0 ? (this.yawBefore - app.cameraYaw) / delta : 0) - this.turning) * Math.min(1, delta * 25);
+    this.yawBefore = app.cameraYaw;
 
     if (this.alive || this.spec) {
-      const len = Math.hypot(f, s) || 1;
+      const len = Math.hypot(f, s) || 1, surf = !!this.course?.surf;
+      // With W held it is a strafe too, as long as the mouse turns the same way in the air
+      const carve = f > 0 && !!s && (surf || this.turning * s > 0.6) && !this.body.ground, fw = carve ? 0 : f, by = carve ? 1 : len;
       const input = frozen || this.follow || this.arcade.busy ? { x: 0, z: 0 } : {
-        x: (-sin * f + cos * s) / len, z: (-cos * f - sin * s) / len,
+        x: (-sin * fw + cos * s) / by, z: (-cos * fw - sin * s) / by,
         jump: act && k.has('Space'), pressed: this.jumpPressed && act, walk: k.has('ShiftLeft'),
-        strafe: !f && !!s, bhop: !this.pvp
+        strafe: !fw && !!s, surf, hold: surf && (this.course.level ?? this.room.level) === 'easy', bhop: this.pvp ? MOVE.bhopFight : surf ? MOVE.surfMax : MOVE.bhopMax, air: this.pvp ? MOVE.airFight : MOVE.airCourse
       };
       this.jumpPressed = false;
       this.acc += delta;
@@ -696,10 +799,15 @@ class OnlineGame {
       this.sendPose(now);
     }
 
+    const b = this.body, m = wc.move;
+    Object.assign(m, { speed: this.alive && !this.follow ? Math.hypot(b.vx, b.vz) : 0, side: b.vx * cos - b.vz * sin, vy: b.vy, ground: b.ground });
+    soundManager.wind(this.course?.surf && !this.follow && act ? (Math.hypot(b.vx, b.vy, b.vz) - 9) / 40 : 0, !!b.surf);
     soundManager.listen(cam.x, cam.y, cam.z, app.cameraYaw);
     this.updateRemotes(delta, now);
+    this.walkPet(this, this.me?.wear, this.alive && m.speed < 14, b, this.dancing?.yaw ?? app.cameraYaw, !b.ground, delta);
     this.world.update(now, app.camera);
     this.followCam();
+    if (this.dancing) { this.self.root.visible = true; this.self.pose(b.x, b.y, b.z, this.dancing.yaw, 0, delta); this.orbit(b); }
     if (this.free) {
       if (this.arcade.seat) this.arcade.look(now, act);
       app.updateCameraRotation();
@@ -715,6 +823,7 @@ class OnlineGame {
       for (const { rig } of this.remotes.values()) if (rig.root.visible && zoneOf(rig.last.x, rig.last.z) === side) return rig;
     });
     wc.update(delta);
+    this.ownSteps(wc);
     app.particleSystem.update(delta);
     app.updateCameraRotation();
     if (this.free) { this.arcade.chase(app.camera); this.aim(); if (now - this.boardsAt > 400) this.drawBoards(now); }
@@ -728,7 +837,7 @@ class OnlineGame {
   sendPose(now, force = false) {
     if (!force && now - this.lastSent < SEND_MS - 0.5) return;
     const b = this.body;
-    const p = [r3(b.x), r3(b.y), r3(b.z), r3(this.app.cameraYaw), r3(this.app.cameraPitch)];
+    const p = [r3(b.x), r3(b.y), r3(b.z), r3(this.dancing?.yaw ?? this.app.cameraYaw), r3(this.dancing ? 0 : this.app.cameraPitch)];
     const key = p.join();
     if (!force && key === this.lastPose && now - this.lastSent < 100) return;
     this.lastPose = key;
@@ -739,7 +848,7 @@ class OnlineGame {
 
   // The button under the crosshair lights up
   aim() {
-    const c = this.app.camera, d = c.getWorldDirection(_n), show = !this.follow && !this.app.isPaused && !this.arcade.seat;
+    const c = this.app.camera, d = c.getWorldDirection(_n), show = !this.follow && !this.dancing && !this.app.isPaused && !this.arcade.seat;
     const hit = show ? this.world.pick(c.position, d, 60) : null;
     this.aimed = hit?.item && rayWorld(c.position, d, this.world.walls, hit.t - 0.1).box ? null : hit;
     this.world.pointer.at(this.aimed);
@@ -792,7 +901,10 @@ class OnlineGame {
   updateRemotes(delta, now) {
     for (const r of this.remotes.values()) {
       const buf = r.buf, root = r.rig.root;
-      root.visible = !!r.show && buf.length > 0;
+      r.here = !!r.show && buf.length > 0;
+      if (!r.here && r.pet) this.walkPet(r);
+      if (!r.here && r.rig.dead) { root.visible = r.rig.fall(delta); continue; } // the body lies there for a moment
+      root.visible = r.here;
       if (root.visible && !r.met) r.met = this.fresh = true;
       if (!root.visible) continue;
       // Stay just far enough in the past to have two packets to blend: ~24 ms on a
@@ -810,8 +922,10 @@ class OnlineGame {
         const yaw = Math.atan2(Math.sin(b.p[3] - a.p[3]), Math.cos(b.p[3] - a.p[3]));
         p = [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f, a.p[2] + (b.p[2] - a.p[2]) * f, a.p[3] + yaw * f, a.p[4] + (b.p[4] - a.p[4]) * f];
       }
-      r.rig.hold(this.free && p[2] > CZ.z0 ? 'hands' : r.knife ? 'blade' : 'arms');
+      r.rig.hold(this.free && p[2] > CZ.z0 ? 'hands' : r.knife === 2 ? 'claws' : r.knife ? 'blade' : 'arms', r.gun);
       r.rig.pose(p[0], p[1], p[2], p[3], p[4], delta);
+      this.walkPet(r, r.wear, (r.rig.vx || 0) ** 2 + (r.rig.vz || 0) ** 2 < 196, r.rig.last, p[3], r.rig.air, delta);
+      if (r.knife === 2 && Math.random() < delta * 0.09) this.hear(r.rig.last, 5, () => soundManager.playZombie());
       this.footsteps(r.rig);
     }
   }

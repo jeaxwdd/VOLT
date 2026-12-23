@@ -87,23 +87,24 @@
   <div id="ui-overlay" class="ui-container">
     <header class="ui-header">
       <div class="brand-logo">
-        <svg class="logo-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8"/><circle cx="16" cy="16" r="7.5"/><circle cx="16" cy="16" r="2"/></svg>
+        <svg class="logo-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M19 3 7.5 18.2h7L12.6 29 24.5 13h-7.2z"/></svg>
         <div class="brand-text">
           <span class="brand-name"><b>VOLT</b></span>
           <span class="brand-tag"><span>by jeaxwd</span> <span id="app-version"></span></span>
         </div>
       </div>
       <nav class="nav-tabs">
-        <button class="nav-btn active" data-tab="online">Free Room</button>
+        <button class="nav-btn active" data-tab="online">Play</button>
         <button class="nav-btn" data-tab="play">Drills</button>
         <button class="nav-btn" data-tab="weapons">Weapons</button>
-        <button class="nav-btn" data-tab="maps">Arenas</button>
         <button class="nav-btn" data-tab="profile">Profile</button>
         <button class="nav-btn" data-tab="settings">Settings</button>
       </nav>
       <button id="btn-back-online" class="btn-primary-action">Back to the room</button>
       <button id="btn-update" class="btn-primary-action" hidden></button>
       <div class="header-sens-quick">
+        <span class="head-level" id="head-level"></span>
+        <span class="head-coins" id="head-coins" title="Coins"></span>
         <span class="sens-tag" id="fps-counter" title="Frames per second. Set the cap in Graphics.">-- FPS</span>
         <button id="btn-mute-toggle" class="icon-btn" title="Mute audio (M)" aria-label="Mute audio">
           <svg class="ico-on" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none"/></svg>
@@ -116,13 +117,14 @@
     </header>
 
     <main class="ui-content-panel">
-      <nav id="settings-nav" class="segmented sub-nav hidden">
-        <button type="button" data-tab="settings">Mouse &amp; Recoil</button>
-        <button type="button" data-tab="crosshair">Crosshair</button>
-        <button type="button" data-tab="graphics">Graphics</button>
-        <button type="button" data-tab="keys">Keys</button>
-        <button type="button" data-tab="lyrics">Song lyrics</button>
-        <button type="button" data-tab="language">Language</button>
+      <nav id="settings-nav" class="hidden" aria-label="Settings">
+        <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1-12 0V9a6 6 0 0 1 6-6zM12 7v4"/></svg><span>Mouse &amp; recoil</span></button>
+        <button type="button" data-tab="crosshair"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg><span>Crosshair</span></button>
+        <button type="button" data-tab="graphics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></svg><span>Display</span></button>
+        <button type="button" data-tab="sound"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg><span>Sound</span></button>
+        <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/></svg><span>Keys</span></button>
+        <button type="button" data-tab="lyrics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0z"/></svg><span>Song lyrics</span></button>
+        <button type="button" data-tab="language"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg><span>Language</span></button>
       </nav>
 
       <p id="gpu-slow" class="hidden" role="status"></p>
@@ -138,82 +140,71 @@
         <div class="tasks-head"><h2 class="card-title">Daily tasks</h2><span id="tasks-bonus"></span></div>
         <div class="tasks-grid daily" id="tasks-daily"></div>
         <div class="modes-grid" id="modes-grid-container"></div>
+        <div class="tasks-head"><h2 class="card-title">Arena</h2></div>
+        <div class="arenas" id="maps-grid-container"></div>
         <div class="tasks-head"><h2 class="card-title">Achievements</h2><span id="tasks-count"></span></div>
         <div class="tasks-grid" id="tasks-all"></div>
       </section>
 
-      <!-- ONLINE -->
+      <!-- HOME: the Free Room, alone or with friends -->
       <section id="tab-online" class="tab-pane active">
-        <div class="home-hero">
-          <div class="home-text">
-            <h1 class="home-title">Free Room</h1>
-            <p class="hero-desc">One big hall for everything. Run a parkour while your friend trains aim behind the glass next to you, watch each other, join in, or start a match together.</p>
-          </div>
+        <div class="home-main">
+          <h1 class="home-title">Free Room</h1>
+          <p class="hero-desc">Parkour, surf, aim ranges, a casino and matches in one hall. Alone or together with friends.</p>
           <div class="form-row on-name-row">
             <label for="on-name">Your name</label>
             <input type="text" id="on-name" maxlength="16" placeholder="Player" autocomplete="off" />
           </div>
-        </div>
-        <p id="on-status" class="on-status" role="status"></p>
-        <div class="settings-layout">
-          <div class="settings-card">
-            <h2 class="card-title">Your room</h2>
-            <div id="on-create-form">
-              <button type="button" id="on-create" class="btn-primary-action wide home-go">Enter the Free Room</button>
-              <small class="helper-text on-note">Alone or with friends: inside you get a code they can join with.</small>
-              <details class="on-more">
-                <summary>Name, players, password</summary>
-                <div class="on-pair">
-                  <div class="form-row">
-                    <label for="on-room-name">Room name</label>
-                    <input type="text" id="on-room-name" maxlength="32" placeholder="My room" autocomplete="off" />
-                  </div>
-                  <div class="form-row">
-                    <label for="on-max">Players</label>
-                    <select id="on-max"><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option></select>
-                  </div>
-                  <div class="form-row">
-                    <label for="on-room-pass">Password (optional)</label>
-                    <input type="password" id="on-room-pass" maxlength="64" autocomplete="off" />
-                  </div>
-                  <div class="form-row">
-                    <label for="on-port">Port</label>
-                    <input type="number" id="on-port" min="1024" max="65535" />
-                  </div>
+          <div id="on-create-form">
+            <button type="button" id="on-create" class="btn-primary-action home-go">Enter the Free Room</button>
+            <details class="on-more">
+              <summary>Name, players, password</summary>
+              <div class="on-pair">
+                <div class="form-row">
+                  <label for="on-room-name">Room name</label>
+                  <input type="text" id="on-room-name" maxlength="32" placeholder="My room" autocomplete="off" />
                 </div>
-                <small class="helper-text">The room runs on this PC and stays open while the game is running. Best is the player with the best internet, connected by cable.</small>
-              </details>
-            </div>
-            <div id="on-hosting" class="hidden">
-              <p class="hero-desc">Your room is open. Friends join with this code:</p>
-              <div class="on-share"><b id="on-share"></b><button type="button" id="on-copy" class="btn-chip">Copy</button></div>
-              <p id="on-ips" class="helper-text"></p>
-              <div class="modal-actions">
-                <button type="button" id="on-rejoin" class="btn-primary-action">Enter room</button>
-                <button type="button" id="on-close" class="btn-secondary">Close room</button>
+                <div class="form-row">
+                  <label for="on-max">Players</label>
+                  <select id="on-max"><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option></select>
+                </div>
+                <div class="form-row">
+                  <label for="on-room-pass">Password (optional)</label>
+                  <input type="password" id="on-room-pass" maxlength="64" autocomplete="off" />
+                </div>
+                <div class="form-row">
+                  <label for="on-port">Port</label>
+                  <input type="number" id="on-port" min="1024" max="65535" />
+                </div>
               </div>
-            </div>
-            <p id="on-no-desk" class="hero-desc hidden">Rooms can only be opened from the Windows app. You can join a room from the browser.</p>
-          </div>
-
-          <div class="settings-card">
-            <h2 class="card-title">Join a room</h2>
-            <form id="on-join-form">
-              <div class="form-row">
-                <label for="on-address">Room code</label>
-                <input type="text" id="on-address" class="on-code" placeholder="K7F3QX" autocomplete="off" spellcheck="false" />
-              </div>
-              <div class="form-row">
-                <label for="on-pass">Password (if it has one)</label>
-                <input type="password" id="on-pass" maxlength="64" autocomplete="off" />
-              </div>
-              <button type="submit" class="btn-primary-action wide">Join</button>
-            </form>
-            <div id="on-recent-box" class="hidden">
-              <h2 class="card-title spaced">Recent</h2>
-              <div id="on-recent" class="on-list"></div>
+              <small class="helper-text">The room runs on this PC and stays open while the game is running. Best is the player with the best internet, connected by cable.</small>
+            </details>          </div>
+          <div id="on-hosting" class="hidden">
+            <p class="hero-desc">Your room is open. Friends join with this code:</p>
+            <div class="on-share"><b id="on-share"></b><button type="button" id="on-copy" class="btn-chip">Copy</button></div>
+            <p id="on-ips" class="helper-text"></p>
+            <div class="modal-actions">
+              <button type="button" id="on-rejoin" class="btn-primary-action">Enter room</button>
+              <button type="button" id="on-close" class="btn-secondary">Close room</button>
             </div>
           </div>
+          <p id="on-no-desk" class="hero-desc hidden">Rooms can only be opened from the Windows app. You can join a room from the browser.</p>
+          <form id="on-join-form">
+            <h2 class="home-sub">Join a friend</h2>
+            <div class="home-join">
+              <input type="text" id="on-address" class="on-code" placeholder="Room code" aria-label="Room code" autocomplete="off" spellcheck="false" />
+              <input type="password" id="on-pass" maxlength="64" placeholder="Password" aria-label="Password (if it has one)" autocomplete="off" />
+              <button type="submit" class="btn-secondary">Join</button>
+            </div>
+            <div id="on-recent-box" class="hidden"><span>Recent</span><div id="on-recent"></div></div>
+          </form>
+          <p id="on-status" class="on-status" role="status"></p>
+        </div>
+        <div class="home-gift" id="home-gift"></div>
+        <div class="home-cards">
+          <button type="button" class="home-card" data-go="play"><h2>Daily tasks</h2><div id="home-tasks"></div></button>
+          <button type="button" class="home-card" data-go="weapons"><h2>Your weapons</h2><div id="home-guns"></div></button>
+          <div class="home-card home-map" id="home-map"><h2>Maps</h2><p><b></b><span></span></p></div>
         </div>
       </section>
 
@@ -228,185 +219,54 @@
         <div class="weapons-grid" id="weapons-grid-container"></div>
       </section>
 
-      <!-- ARENAS -->
-      <section id="tab-maps" class="tab-pane">
-        <div class="section-hero">
-          <div>
-            <h1 class="hero-title">Arenas</h1>
-            <p class="hero-desc">Same drills, different light and contrast. Inspect one to look around before you play.</p>
+      <!-- SETTINGS: one page per entry of #settings-nav -->
+      <section id="tab-settings" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Mouse &amp; recoil</h1><p class="hero-desc">How far you turn, and how the guns climb while you shoot.</p></div>
+          <button type="button" class="btn-chip" data-reset-page>Reset this page</button>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Sensitivity</h2>
+          <div class="form-row">
+          <label for="setting-game-source">Match sensitivity of</label>
+          <select id="setting-game-source">
+          <option value="cs2">Counter-Strike 2</option>
+          <option value="valorant">Valorant</option>
+          <option value="apex">Apex Legends</option>
+          <option value="overwatch">Overwatch 2</option>
+          </select>
+          </div>
+          <div class="form-row">
+          <label for="setting-sens">In-game sensitivity</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-sens" min="0.05" max="10" step="0.01" value="1.25" />
+          <input type="number" id="setting-sens-num" min="0.01" max="20" step="0.01" value="1.25" />
+          </div>
+          <small class="helper-text">Type the exact value from your game. The trainer then turns the same distance per cm of mouse movement.</small>
+          </div>
+          <div class="form-row">
+          <label for="setting-dpi">Mouse DPI</label>
+          <div class="input-with-presets">
+          <input type="number" id="setting-dpi" min="200" max="16000" step="50" value="800" />
+          <div class="preset-buttons">
+          <button type="button" class="btn-chip" data-set-dpi="400">400</button>
+          <button type="button" class="btn-chip" data-set-dpi="800">800</button>
+          <button type="button" class="btn-chip" data-set-dpi="1600">1600</button>
+          <button type="button" class="btn-chip" data-set-dpi="3200">3200</button>
+          </div>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="setting-scoped-sens">Scoped multiplier</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-scoped-sens" min="0.2" max="2.0" step="0.05" value="1.0" />
+          <span id="val-scoped-sens" class="range-disp">1.0x</span>
+          </div>
           </div>
         </div>
-        <div class="maps-grid" id="maps-grid-container"></div>
-      </section>
-
-      <!-- GRAPHICS -->
-      <section id="tab-graphics" class="tab-pane">
-        <div class="settings-layout">
-          <div class="settings-card">
-            <h2 class="card-title">Performance</h2>
-
-            <div class="form-row">
-              <label for="setting-fps-limit">FPS cap</label>
-              <select id="setting-fps-limit">
-                <option value="unlimited" selected>Unlimited (lowest input delay)</option>
-                <option value="360">360</option>
-                <option value="240">240</option>
-                <option value="144">144</option>
-                <option value="120">120</option>
-                <option value="60">60</option>
-                <option value="30">30 (power saver)</option>
-              </select>
-              <small class="helper-text">The desktop app runs without vsync. Unlimited gives the freshest frame; cap it at your monitor's refresh rate if your GPU runs hot.</small>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-graphics-quality">Quality preset</label>
-              <select id="setting-graphics-quality">
-                <option value="ultra">Ultra (125% render scale)</option>
-                <option value="high" selected>High (native)</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low (75% render scale)</option>
-                <option value="potato">Lowest (60% render scale)</option>
-              </select>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-resolution-scale">Render scale</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-resolution-scale" min="0.5" max="1.5" step="0.05" value="1.0" />
-                <span id="val-resolution-scale" class="range-disp">100%</span>
-              </div>
-              <div class="preset-buttons">
-                <button type="button" class="btn-chip" data-set-res="0.6">60%</button>
-                <button type="button" class="btn-chip" data-set-res="0.75">75%</button>
-                <button type="button" class="btn-chip" data-set-res="1.0">100%</button>
-                <button type="button" class="btn-chip" data-set-res="1.25">125%</button>
-              </div>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="setting-auto-quality" checked />
-              <label for="setting-auto-quality">Automatic quality (lowers the resolution when your graphics card can't keep up)</label>
-            </div>
-            <small id="gpu-info" class="helper-text"></small>
-            <small id="gpu-warning" class="helper-text hidden">Your graphics card is not being used, so the game is slow. Install the latest driver from NVIDIA, AMD or Intel and restart the PC.</small>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="setting-show-fps" checked />
-              <label for="setting-show-fps">Show FPS counter</label>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="setting-raw-input" checked />
-              <label for="setting-raw-input">Raw mouse input (ignore Windows acceleration)</label>
-            </div>
-          </div>
-
-          <div class="settings-card">
-            <h2 class="card-title">Effects &amp; targets</h2>
-
-            <div class="form-row">
-              <label for="setting-particle-density">Hit particles</label>
-              <select id="setting-particle-density">
-                <option value="full">Full</option>
-                <option value="reduced">Reduced</option>
-                <option value="off">Off</option>
-              </select>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-bullet-holes-select">Bullet holes</label>
-              <select id="setting-bullet-holes-select">
-                <option value="35">35</option>
-                <option value="15">15</option>
-                <option value="0">Off</option>
-              </select>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="setting-bullet-tracers" checked />
-              <label for="setting-bullet-tracers">Bullet tracers</label>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-target-size-mult">Target size</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-target-size-mult" min="0.5" max="1.8" step="0.1" value="1.0" />
-                <span id="val-target-size-mult" class="range-disp">1.0x</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-target-color-custom">Target color</label>
-              <div class="color-picker-row">
-                <input type="color" id="setting-target-color-custom" value="#00f0ff" />
-                <span id="val-target-color-hex" class="hex-text">#00f0ff</span>
-                <button type="button" id="btn-target-color-reset" class="btn-chip">Drill default</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <button type="button" id="btn-fullscreen-graphics" class="btn-secondary wide">Toggle fullscreen (F11)</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- MOUSE & RECOIL -->
-      <section id="tab-settings" class="tab-pane">
-        <div class="settings-layout three">
-          <div class="settings-card">
-            <h2 class="card-title">Sensitivity</h2>
-
-            <div class="form-row">
-              <label for="setting-game-source">Match sensitivity of</label>
-              <select id="setting-game-source">
-                <option value="cs2">Counter-Strike 2</option>
-                <option value="valorant">Valorant</option>
-                <option value="apex">Apex Legends</option>
-                <option value="overwatch">Overwatch 2</option>
-              </select>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-sens">In-game sensitivity</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-sens" min="0.05" max="10" step="0.01" value="1.25" />
-                <input type="number" id="setting-sens-num" min="0.01" max="20" step="0.01" value="1.25" />
-              </div>
-              <small class="helper-text">Type the exact value from your game. The trainer then turns the same distance per cm of mouse movement.</small>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-dpi">Mouse DPI</label>
-              <div class="input-with-presets">
-                <input type="number" id="setting-dpi" min="200" max="16000" step="50" value="800" />
-                <div class="preset-buttons">
-                  <button type="button" class="btn-chip" data-set-dpi="400">400</button>
-                  <button type="button" class="btn-chip" data-set-dpi="800">800</button>
-                  <button type="button" class="btn-chip" data-set-dpi="1600">1600</button>
-                  <button type="button" class="btn-chip" data-set-dpi="3200">3200</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-scoped-sens">Scoped multiplier</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-scoped-sens" min="0.2" max="2.0" step="0.05" value="1.0" />
-                <span id="val-scoped-sens" class="range-disp">1.0x</span>
-              </div>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="setting-invert-y" />
-              <label for="setting-invert-y">Invert Y axis</label>
-            </div>
-          </div>
-
-          <div class="settings-card">
-            <h2 class="card-title">Equivalents</h2>
-            <div class="sens-converter-box">
+        <div class="settings-card">
+          <h2 class="card-title">Equivalents</h2>
+          <div class="sens-converter-box">
               <div class="conv-grid">
                 <div class="conv-item highlight">
                   <span class="game-tag">cm / 360°</span>
@@ -426,164 +286,280 @@
                 </div>
               </div>
             </div>
-
-            <h2 class="card-title spaced">Recoil</h2>
-            <div class="form-row">
-              <label>Recoil style</label>
-              <div class="segmented" id="recoil-style">
-                <button type="button" data-recoil="cs2">CS2</button>
-                <button type="button" data-recoil="valorant">Valorant</button>
-                <button type="button" data-recoil="classic">Simple</button>
-                <button type="button" data-recoil="off">Off</button>
-              </div>
-              <small class="helper-text" id="recoil-desc"></small>
-            </div>
-            <div class="form-row">
-              <label for="setting-recoil-scale">Recoil strength</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-recoil-scale" min="0" max="2" step="0.05" value="1" />
-                <span id="val-recoil-scale" class="range-disp">100%</span>
-              </div>
-            </div>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Mouse</h2>
+          <div class="form-row checkbox-row">
+            <input type="checkbox" id="setting-raw-input" checked />
+            <label for="setting-raw-input">Raw mouse input</label>
+            <small class="helper-text">Ignores the mouse acceleration of Windows.</small>
           </div>
-
-          <div class="settings-card">
-            <h2 class="card-title">View &amp; audio</h2>
-
-            <div class="form-row">
-              <label for="setting-fov">Field of view</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-fov" min="70" max="120" step="1" value="103" />
-                <span id="val-fov" class="range-disp">103°</span>
-              </div>
-              <small class="helper-text">Valorant / Overwatch: 103°. CS2 at 16:9: about 106°.</small>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-hitsound">Hit sound</label>
-              <div class="hit-sound-picker">
-                <select id="setting-hitsound">
-                  <option value="bell">Bell</option>
-                  <option value="ding">Ding</option>
-                  <option value="metallic">Metallic</option>
-                  <option value="pop">Pop</option>
-                </select>
-                <button type="button" id="btn-test-hitsound" class="btn-secondary">Test</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-volume-master">Master volume</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-volume-master" min="0" max="100" value="70" />
-                <span id="val-volume-master" class="range-disp">70%</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="setting-volume-sfx">Weapon &amp; effects</label>
-              <div class="range-with-val">
-                <input type="range" id="setting-volume-sfx" min="0" max="100" value="80" />
-                <span id="val-volume-sfx" class="range-disp">80%</span>
-              </div>
-            </div>
+          <div class="form-row checkbox-row">
+          <input type="checkbox" id="setting-invert-y" />
+          <label for="setting-invert-y">Invert Y axis</label>
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Recoil</h2>
+          <div class="form-row">
+          <label>Recoil style</label>
+          <div class="segmented" id="recoil-style">
+          <button type="button" data-recoil="cs2">CS2</button>
+          <button type="button" data-recoil="valorant">Valorant</button>
+          <button type="button" data-recoil="classic">Simple</button>
+          <button type="button" data-recoil="off">Off</button>
+          </div>
+          <small class="helper-text" id="recoil-desc"></small>
+          </div>
+          <div class="form-row">
+          <label for="setting-recoil-scale">Recoil strength</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-recoil-scale" min="0" max="2" step="0.05" value="1" />
+          <span id="val-recoil-scale" class="range-disp">100%</span>
+          </div>
           </div>
         </div>
       </section>
 
-      <!-- CROSSHAIR -->
-      <section id="tab-crosshair" class="tab-pane">
+      <section id="tab-crosshair" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Crosshair</h1><p class="hero-desc">What you see in the middle of the screen. The preview shows it in its real size.</p></div>
+          <button type="button" class="btn-chip" data-reset-page>Reset this page</button>
+        </div>
         <div class="crosshair-workshop-layout">
-          <div class="preview-card">
-            <h2 class="card-title">Preview</h2>
-            <div class="crosshair-live-box">
+        <div class="preview-card">
+          <h2 class="card-title">Preview</h2>
+          <div class="crosshair-live-box">
               <div class="preview-target-mock"></div>
               <canvas id="crosshair-preview-canvas" width="220" height="220"></canvas>
             </div>
-            <div class="crosshair-presets">
+          <div class="crosshair-presets">
               <span class="preset-label">Presets</span>
               <button class="btn-chip" data-preset="cs_green">Classic green</button>
               <button class="btn-chip" data-preset="val_cyan">Cyan</button>
               <button class="btn-chip" data-preset="micro_dot">Dot</button>
               <button class="btn-chip" data-preset="circle_holo">Circle</button>
             </div>
+        </div>
+        <div class="settings-card crosshair-controls-card">
+          <h2 class="card-title">Shape</h2>
+          <div class="form-row">
+          <label for="ch-style">Style</label>
+          <select id="ch-style">
+          <option value="cross">Cross</option>
+          <option value="dot">Dot</option>
+          <option value="circle">Circle</option>
+          </select>
           </div>
+          <div class="form-row">
+          <label for="ch-color">Color</label>
+          <div class="color-picker-row">
+          <input type="color" id="ch-color" value="#00ff66" />
+          <span id="ch-color-hex" class="hex-text">#00ff66</span>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="ch-size">Length</label>
+          <div class="range-with-val">
+          <input type="range" id="ch-size" min="2" max="30" value="10" />
+          <span id="val-ch-size" class="range-disp">10px</span>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="ch-thickness">Thickness</label>
+          <div class="range-with-val">
+          <input type="range" id="ch-thickness" min="1" max="8" value="2" />
+          <span id="val-ch-thickness" class="range-disp">2px</span>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="ch-gap">Gap</label>
+          <div class="range-with-val">
+          <input type="range" id="ch-gap" min="0" max="25" value="4" />
+          <span id="val-ch-gap" class="range-disp">4px</span>
+          </div>
+          </div>
+          <div class="form-row checkbox-row">
+          <input type="checkbox" id="ch-dot" checked />
+          <label for="ch-dot">Center dot</label>
+          </div>
+          <div class="form-row checkbox-row">
+          <input type="checkbox" id="ch-outline" checked />
+          <label for="ch-outline">Outline</label>
+          </div>
+        </div>
+        </div>
+      </section>
 
-          <div class="crosshair-controls-card">
-            <h2 class="card-title">Crosshair</h2>
-
-            <div class="form-row">
-              <label for="ch-style">Style</label>
-              <select id="ch-style">
-                <option value="cross">Cross</option>
-                <option value="dot">Dot</option>
-                <option value="circle">Circle</option>
-              </select>
-            </div>
-
-            <div class="form-row">
-              <label for="ch-color">Color</label>
-              <div class="color-picker-row">
-                <input type="color" id="ch-color" value="#00ff66" />
-                <span id="ch-color-hex" class="hex-text">#00ff66</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="ch-size">Length</label>
-              <div class="range-with-val">
-                <input type="range" id="ch-size" min="2" max="30" value="10" />
-                <span id="val-ch-size" class="range-disp">10px</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="ch-thickness">Thickness</label>
-              <div class="range-with-val">
-                <input type="range" id="ch-thickness" min="1" max="8" value="2" />
-                <span id="val-ch-thickness" class="range-disp">2px</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label for="ch-gap">Gap</label>
-              <div class="range-with-val">
-                <input type="range" id="ch-gap" min="0" max="25" value="4" />
-                <span id="val-ch-gap" class="range-disp">4px</span>
-              </div>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="ch-dot" checked />
-              <label for="ch-dot">Center dot</label>
-            </div>
-
-            <div class="form-row checkbox-row">
-              <input type="checkbox" id="ch-outline" checked />
-              <label for="ch-outline">Outline</label>
-            </div>
+      <section id="tab-graphics" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Display</h1><p class="hero-desc">View, speed and effects.</p></div>
+          <button type="button" class="btn-chip" data-reset-page>Reset this page</button>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Screen</h2>
+          <div class="form-row">
+          <label for="setting-fov">Field of view</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-fov" min="70" max="120" step="1" value="103" />
+          <span id="val-fov" class="range-disp">103°</span>
+          </div>
+          <small class="helper-text">Valorant / Overwatch: 103°. CS2 at 16:9: about 106°.</small>
+          </div>
+          <div class="form-row">
+            <label for="btn-fullscreen-graphics">Fullscreen</label>
+            <button type="button" id="btn-fullscreen-graphics" class="btn-secondary">Toggle fullscreen (F11)</button>
+          </div>
+          <div class="form-row checkbox-row">
+          <input type="checkbox" id="setting-show-fps" checked />
+          <label for="setting-show-fps">Show FPS counter</label>
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Performance</h2>
+          <div class="form-row">
+          <label for="setting-fps-limit">FPS cap</label>
+          <select id="setting-fps-limit">
+          <option value="unlimited" selected>Unlimited (lowest input delay)</option>
+          <option value="360">360</option>
+          <option value="240">240</option>
+          <option value="144">144</option>
+          <option value="120">120</option>
+          <option value="60">60</option>
+          <option value="30">30 (power saver)</option>
+          </select>
+          <small class="helper-text">The desktop app runs without vsync. Unlimited gives the freshest frame; cap it at your monitor's refresh rate if your GPU runs hot.</small>
+          </div>
+          <div class="form-row">
+          <label for="setting-graphics-quality">Quality preset</label>
+          <select id="setting-graphics-quality">
+          <option value="ultra">Ultra (125% render scale)</option>
+          <option value="high" selected>High (native)</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low (75% render scale)</option>
+          <option value="potato">Lowest (60% render scale)</option>
+          </select>
+          </div>
+          <div class="form-row">
+          <label for="setting-resolution-scale">Render scale</label>
+          <div class="set-stack"><div class="range-with-val">
+          <input type="range" id="setting-resolution-scale" min="0.5" max="1.5" step="0.05" value="1.0" />
+          <span id="val-resolution-scale" class="range-disp">100%</span>
+          </div>
+          <div class="preset-buttons">
+          <button type="button" class="btn-chip" data-set-res="0.6">60%</button>
+          <button type="button" class="btn-chip" data-set-res="0.75">75%</button>
+          <button type="button" class="btn-chip" data-set-res="1.0">100%</button>
+          <button type="button" class="btn-chip" data-set-res="1.25">125%</button>
+          </div></div>
+          </div>
+          <div class="form-row checkbox-row">
+            <input type="checkbox" id="setting-auto-quality" checked />
+            <label for="setting-auto-quality">Automatic quality</label>
+            <small class="helper-text">Lowers the resolution by itself when your graphics card can't keep up.</small>
+          </div>
+          <small id="gpu-info" class="helper-text"></small>
+          <small id="gpu-warning" class="helper-text hidden">Your graphics card is not being used, so the game is slow. Install the latest driver from NVIDIA, AMD or Intel and restart the PC.</small>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Effects</h2>
+          <div class="form-row">
+          <label for="setting-particle-density">Hit particles</label>
+          <select id="setting-particle-density">
+          <option value="full">Full</option>
+          <option value="reduced">Reduced</option>
+          <option value="off">Off</option>
+          </select>
+          </div>
+          <div class="form-row">
+          <label for="setting-bullet-holes-select">Bullet holes</label>
+          <select id="setting-bullet-holes-select">
+          <option value="35">35</option>
+          <option value="15">15</option>
+          <option value="0">Off</option>
+          </select>
+          </div>
+          <div class="form-row checkbox-row">
+          <input type="checkbox" id="setting-bullet-tracers" checked />
+          <label for="setting-bullet-tracers">Bullet tracers</label>
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Targets in drills</h2>
+          <div class="form-row">
+          <label for="setting-target-size-mult">Target size</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-target-size-mult" min="0.5" max="1.8" step="0.1" value="1.0" />
+          <span id="val-target-size-mult" class="range-disp">1.0x</span>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="setting-target-color-custom">Target color</label>
+          <div class="color-picker-row">
+          <input type="color" id="setting-target-color-custom" value="#00f0ff" />
+          <span id="val-target-color-hex" class="hex-text">#00f0ff</span>
+          <button type="button" id="btn-target-color-reset" class="btn-chip">Drill default</button>
+          </div>
           </div>
         </div>
       </section>
 
-      <!-- LANGUAGE -->
-      <!-- KEYS -->
-      <section id="tab-keys" class="tab-pane">
-        <div class="section-hero"><div><h1 class="hero-title">Keys</h1></div></div>
+      <section id="tab-sound" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Sound</h1><p class="hero-desc">How loud everything is. M switches all sounds off and on.</p></div>
+          <button type="button" class="btn-chip" data-reset-page>Reset this page</button>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Volume</h2>
+          <div class="form-row">
+          <label for="setting-volume-master">Master volume</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-volume-master" min="0" max="100" value="70" />
+          <span id="val-volume-master" class="range-disp">70%</span>
+          </div>
+          </div>
+          <div class="form-row">
+          <label for="setting-volume-sfx">Weapon &amp; effects</label>
+          <div class="range-with-val">
+          <input type="range" id="setting-volume-sfx" min="0" max="100" value="80" />
+          <span id="val-volume-sfx" class="range-disp">80%</span>
+          </div>
+          </div>
+        </div>
+        <div class="settings-card">
+          <h2 class="card-title">Feedback</h2>
+          <div class="form-row">
+          <label for="setting-hitsound">Hit sound</label>
+          <div class="hit-sound-picker">
+          <select id="setting-hitsound">
+          <option value="bell">Bell</option>
+          <option value="ding">Ding</option>
+          <option value="metallic">Metallic</option>
+          <option value="pop">Pop</option>
+          </select>
+          <button type="button" id="btn-test-hitsound" class="btn-secondary">Test</button>
+          </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-keys" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Keys</h1><p class="hero-desc">Every key of the game. Change what does not suit you.</p></div>
+        </div>
         <div id="keys-page"></div>
       </section>
 
-      <section id="tab-lyrics" class="tab-pane">
-        <div class="section-hero"><div><h1 class="hero-title">Song lyrics</h1></div></div>
+      <section id="tab-lyrics" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Song lyrics</h1><p class="hero-desc">The song you hear in Spotify, written in the sky of the courses.</p></div>
+        </div>
         <div id="lyrics-page"></div>
       </section>
 
-      <section id="tab-language" class="tab-pane">
-        <div class="section-hero">
-          <div>
-            <h1 class="hero-title">Language</h1>
-            <p class="hero-desc">Choose the language of the whole game. It changes right away.</p>
-          </div>
+      <section id="tab-language" class="tab-pane set-page">
+        <div class="set-head">
+          <div><h1 class="hero-title">Language</h1><p class="hero-desc">Choose the language of the whole game. It changes right away.</p></div>
         </div>
         <div class="maps-grid">
           <button type="button" class="card-item" data-lang="tr"><span class="card-title-text">Türkçe</span></button>
@@ -604,6 +580,7 @@
           <div class="profile-stat"><span class="stat-name">In drills</span><span id="pf-training" class="stat-number">0m</span></div>
           <div class="profile-stat"><span class="stat-name">Online</span><span id="pf-online" class="stat-number">0m</span></div>
           <div class="profile-stat"><span class="stat-name">Drills finished</span><span id="pf-runs" class="stat-number">0</span></div>
+          <div class="profile-stat"><span class="stat-name">Level</span><span id="pf-level" class="stat-number">1</span></div>
           <div class="profile-stat"><span class="stat-name">Coins</span><span id="pf-coins" class="stat-number">0</span></div>
           <div class="profile-stat"><span class="stat-name">Shots fired</span><span id="pf-shots" class="stat-number">0</span></div>
         </div>
@@ -672,7 +649,7 @@
         <button type="button" class="btn-chip" data-sens-step="1.1" title="+10%">+</button>
         <span id="pause-cm360" class="sens-tag">-- cm/360°</span>
       </div>
-      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-3</span> <span class="key-chip">Wheel</span> Weapon <span class="key-chip">G</span> Choose weapons <span class="key-chip">Q</span> Last one <span class="key-chip">V</span> Inspect knife <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
+      <p class="pause-keys helper-text"><span class="key-chip">R</span> Reload <span class="key-chip">1-3</span> <span class="key-chip">Wheel</span> Weapon <span class="key-chip">G</span> Choose weapons <span class="key-chip">Q</span> Last one <span class="key-chip">V</span> Inspect weapon <span class="key-chip">C</span> Infinite ammo <span class="key-chip">M</span> Audio</p>
       <div id="online-menu"></div>
       <div class="pause-actions">
         <button id="btn-resume-game" class="btn-primary-action">Resume</button>

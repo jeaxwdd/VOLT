@@ -28,12 +28,42 @@ for (const m of C.MINES) for (const open of [1, 4]) { let p = 1; for (let i = 0;
 { // the horse that wins is in front at the end, nobody runs backwards much
   for (let k = 0; k < 200; k++) { const o = C.ROUNDS.horses.draw(Math.random), end = C.HORSES.map((_, i) => C.horseAt(o, i, 1)); assert(end.indexOf(Math.max(...end)) === o.order[0] && Math.max(...end) <= 1.001); }
 }
+{ // video poker: the paytable, and a simple way to play that already gets most of it back
+  const h = (s) => s.split(' ').map(c => 'A23456789TJQK'.indexOf(c[0]) + 13 * 'shdc'.indexOf(c[1])), name = (s) => C.POKER[C.pokerHand(h(s))]?.[0];
+  for (const [s, n] of [['As Ks Qs Js Ts', 'Royal flush'], ['9s Ks Qs Js Ts', 'Straight flush'], ['As 2h 3s 4s 5s', 'Straight'], ['As Ah Ad Ac 5s', 'Four of a kind'], ['3s 3h 3d 5c 5s', 'Full house'], ['As 9s 3s 4s 5s', 'Flush'], ['3s 3h 3d 6c 5s', 'Three of a kind'], ['3s 3h 5d 5c 6s', 'Two pairs'], ['Js Jh 5d 4c 6s', 'Jacks or better'], ['Ts Th 5d 4c 6s', undefined], ['Qs Kh As 2c 3s', undefined]]) assert.equal(name(s), n, s);
+  const count = (c, f) => c.filter(x => c.filter(y => f(y) === f(x)).length > 1), high = (c) => c.filter(x => [0, 10, 11, 12].includes(C.rank(x)));
+  const v = mean(() => {
+    const d = C.deck(), c = d.splice(0, 5), pay = C.pokerPay(c); if (pay >= 4) return pay;
+    const four = [0, 1, 2, 3].map(s => c.filter(x => C.suit(x) === s)).find(x => x.length === 4), pairs = count(c, C.rank), keep = pairs.length && (pay || !four) ? pairs : four || high(c).slice(0, 2);
+    return C.pokerPay([...keep, ...d.splice(0, 5 - keep.length)]);
+  }, 6e5);
+  fair('video poker, simple play', v, 0.93, 1);
+}
+{ // blackjack with the hint of the table
+  let cards = [];
+  const v = mean(() => {
+    if (cards.length < 60) cards = C.shoe(); const q = cards, me = [q.pop(), q.pop()], de = [q.pop(), q.pop()]; let n = 1;
+    if (C.isNatural(me)) return C.isNatural(de) ? 0 : 1.5; if (C.isNatural(de)) return -1;
+    for (;;) { const m = C.bjBest(me, de[0]); if (m === 'stand') break; me.push(q.pop()); if (m === 'double') { n = 2; break; } if (C.handValue(me).sum > 21) break; }
+    const a = C.handValue(me).sum; if (a > 21) return -n; while (C.handValue(de).sum < 17) de.push(q.pop()); const b = C.handValue(de).sum; return b > 21 || a > b ? n : a === b ? 0 : -n;
+  }, 4e5);
+  fair('blackjack with the hint', 1 + v, 0.98, 1.005);
+}
 { // hands
   assert.deepEqual(C.handValue([0, 12]), { sum: 21, soft: true }); assert.deepEqual(C.handValue([0, 0, 9]), { sum: 12, soft: false }); assert(C.isNatural([0, 9]) && !C.isNatural([5, 5, 8]));
 }
 for (const id in C.CASES) { let v = 0; for (let i = 0; i < 1e5; i++) v += C.ITEMS[C.openCase(id)].price; show(`case ${id}, worth of what comes out`, v / 1e5 / C.CASES[id].price); }
-assert.deepEqual(C.cleanWallet({ coins: -5, own: ['cap', 'cap', 'x', '__proto__', 7], wear: { hat: 'cap', skin: 'gold' } }), { coins: 0, own: ['cap'], wear: { hat: 'cap' } });
+assert.deepEqual(C.cleanWallet({ coins: -5, own: ['cap', 'cap', 'x', '__proto__', 7], wear: { hat: 'cap', skin: 'gold' } }), { coins: 0, own: ['cap'], wear: { hat: 'cap' }, xp: 0 });
 assert.equal(C.cleanWallet(undefined).coins, C.START_COINS);
+{ // levels and the present of the day
+  for (let l = 1; l < 200; l++) assert(C.levelOf(C.xpFor(l)) === l && (l === 1 || C.levelOf(C.xpFor(l) - 1) === l - 1), 'level ' + l);
+  const w = { coins: 0, xp: 0 }; assert.equal(C.gainXp(w, 149), 0); assert.equal(C.gainXp(w, 1), C.levelPay(2)); assert.equal(w.coins, C.levelPay(2));
+  assert.equal(C.gainXp(w, C.xpFor(5) - 150), C.levelPay(3) + C.levelPay(4) + C.levelPay(5), 'several levels at once are all paid');
+  let g = C.giftOf(undefined, '2026-12-30'); assert(g.row === 1 && g.coins === 300); assert.equal(C.giftOf(g, '2026-12-30'), null); assert.equal(C.giftOf(g, '2026-12-29'), null, 'clock set back');
+  for (const [d, row, n] of [['2026-12-31', 2, 400], ['2027-01-01', 3, 500], ['2027-01-03', 1, 300]]) { g = C.giftOf(g, d); assert(g.row === row && g.coins === n, d); }
+  assert.equal(C.giftOf({ day: '2026-12-30', row: 12 }, '2026-12-31').coins, 2000);
+}
+for (const c of Object.values(C.CASES)) c.odds.forEach((o, r) => assert(!o || Object.values(C.ITEMS).some(i => i.r === r && c.slots.includes(i.slot)), c.name + ' has nothing of rarity ' + r));
 
 // the building: the gates lead into the casino and the game room, every table and wall holds
 for (const s of [-1, 1]) {
@@ -67,7 +97,8 @@ for (let i = 0; i < 40; i++) {
     () => { const g = any(Object.keys(keys)); return { g, a: any(['bet', 'bet', 'bet', 'clear', 'go']), k: any(keys[g]), n: any(C.CHIPS) }; },
     () => ({ g: 'slots', i: Math.floor(rnd() * 7), n: any(C.CHIPS) }), () => ({ g: 'crash', a: any(['bet', 'out', 'out', 'go']), n: any(C.CHIPS) }), () => ({ g: 'bj', a: any(['bet', 'hit', 'stand', 'double', 'go', 'clear']), n: any(C.CHIPS) }),
     () => ({ g: 'mines', i: Math.floor(rnd() * 2), a: any(['start', 'open', 'open', 'out', 'count']), k: Math.floor(rnd() * 25), n: 100 }), () => ({ g: 'duel', a: any(['open', 'join', 'cancel']), k: 1, n: 500 }), () => ({ g: 'plinko', n: 50 }),
-    () => ({ g: 'case', id: any(['hats', 'skins', 'style', 'nope']) }), () => ({ g: 'shop', a: any(['buy', 'wear']), id: any(Object.keys(C.ITEMS)), k: any(Object.keys(C.SLOTS)) }),
+    () => ({ g: 'poker', i: Math.floor(rnd() * 2), a: any(['deal', 'keep', 'draw']), k: Math.floor(rnd() * 6), n: any(C.CHIPS) }), () => ({ g: 'crash', a: 'auto', k: any([0, 1.5, 3, 4, 'x']) }),
+    () => ({ g: 'case', id: any(['hats', 'skins', 'style', 'fun', 'nope']) }), () => ({ g: 'shop', a: any(['buy', 'wear']), id: any(Object.keys(C.ITEMS)), k: any(Object.keys(C.SLOTS)) }),
     () => ({ g: any(['slots', 'crash', 'bj', 'mines', 'duel', 'plinko', 'roulette', 'constructor', '__proto__']), a: any(['bet', 'start', 'open', 5, null]), k: any([-1, 1.5, 'red', null, {}]), i: any([-1, 0, 1.5, 'x']), n: any([-100, 0, 0.5, NaN, 1e12, '100', null]) })
   ];
   let turnover = 0;
@@ -84,12 +115,16 @@ for (let i = 0; i < 40; i++) {
   for (const p of people) assert.equal(r.casino.due(p), 0, 'nothing is left hanging');
   for (const g in keys) assert(r.casino.rounds[g].phase === 'idle' && r.casino.rounds[g].hist.length, g + ' was never played to the end');
   assert(r.casino.bj.phase === 'idle' && r.casino.crash.phase === 'idle' && r.casino.crash.hist.length && turnover > 1e6);
+  { const s = people[0].stat; assert(s.Slots[0] > 0 && s['Video Poker'][0] > 0 && s.Crash[0] > 0, 'every bet is counted'); }
   // leaving early costs nothing: what is saved on the player's PC is coins + due
   const a = people[0]; a.coins = 1000; r.message(a, { t: 'cas', g: 'roulette', a: 'bet', k: 'red', n: 100 });
   assert(purse.A.coins === 900 && purse.A.due === 100);
   for (const p of people) r.leave(p);
   const e = join('E', { coins: 0, own: ['cap'], wear: { hat: 'cap' } }); go(e, 40);
   assert(e.wear.hat === 'cap'); r.message(e, { t: 'cas', g: 'help' }); assert.equal(e.coins, C.HELP.coins); r.message(e, { t: 'cas', g: 'shop', a: 'buy', id: 'gold' }); assert(!e.own.includes('gold'));
+  // a match begins while the rocket flies: paid what it is worth at that moment
+  { const c = r.casino.crash; e.coins = 900; c.phase = 'run'; c.from = now - 5000; c.point = 100; c.at = now + 60000; c.bets = { [e.id]: { n: 100, out: 0, auto: 0 } };
+    r.casino.leaveZone(e); assert(c.bets[e.id].out > 1 && e.coins >= 1000, 'the bet of a flying rocket is lost'); }
 }
 console.log('casino: all checks passed');
 process.exit();

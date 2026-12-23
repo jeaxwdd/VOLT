@@ -10,6 +10,8 @@ const GUN_SOUNDS = {
   m4a1:    { crack: 2600, body: 1100, bodyDur: 0.12, thump: [120, 50], thumpDur: 0.1,  gain: 0.55, tail: 0.1, suppressed: true },
   phantom: { crack: 3000, body: 1300, bodyDur: 0.11, thump: [130, 55], thumpDur: 0.09, gain: 0.55, tail: 0.1, suppressed: true },
   mp9:     { crack: 5200, body: 2600, bodyDur: 0.1,  thump: [210, 70], thumpDur: 0.08, gain: 0.7,  tail: 0.2 },
+  spectre: { crack: 2900, body: 1500, bodyDur: 0.09, thump: [165, 62], thumpDur: 0.07, gain: 0.5,  tail: 0.09, suppressed: true },
+  sheriff: { crack: 4300, body: 1250, bodyDur: 0.36, thump: [105, 30], thumpDur: 0.34, gain: 1.2,  tail: 0.6 },
   glock:   { crack: 4600, body: 2200, bodyDur: 0.12, thump: [185, 60], thumpDur: 0.1,  gain: 0.7,  tail: 0.22 },
   usps:    { crack: 2400, body: 1000, bodyDur: 0.09, thump: [140, 55], thumpDur: 0.08, gain: 0.45, tail: 0.08, suppressed: true },
   deagle:  { crack: 3800, body: 1400, bodyDur: 0.32, thump: [115, 34], thumpDur: 0.3,  gain: 1.15, tail: 0.5 },
@@ -224,13 +226,30 @@ class SoundEngine {
   }
 
   // Magazine out -> magazine in -> charging handle, scaled to the reload time
-  playReload(duration = 2) {
+  // Mine can be cut off: another gun in the hand means nobody changes the magazine any more
+  playReload(duration = 2, revolver = false) {
     this.ensureContext();
+    if (this.out) return this.reloadSounds(duration, revolver); // somebody else's
+    this.stopReload();
+    this.out = this.reloading = this.ctx.createGain();
+    this.out.connect(this.sfxGain);
+    try { this.reloadSounds(duration, revolver); } finally { this.out = null; }
+  }
+  stopReload() { this.reloading?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015); this.reloading = null; }
+
+  reloadSounds(duration, revolver) {
     const t = this.ctx.currentTime;
     const click = (at, freq, gain) => {
       this.noise(at, 0.06, { type: 'bandpass', freq, q: 3, gain });
       this.tone(at, 0.04, { type: 'square', f0: freq * 0.6, f1: freq * 0.4, gain: gain * 0.15 });
     };
+    if (revolver) { // cylinder out, empty cases fall, six rounds in at once, cylinder back
+      click(t + duration * 0.12, 2300, 0.4);
+      for (let i = 0; i < 6; i++) this.tone(t + duration * 0.36 + i * 0.035 + Math.random() * 0.02, 0.07, { type: 'triangle', f0: 3400 + (i * 397) % 900, gain: 0.05 });
+      click(t + duration * 0.6, 1500, 0.45); click(t + duration * 0.66, 2000, 0.25);
+      for (let i = 0; i < 5; i++) click(t + duration * 0.74 + i * 0.028, 2700, 0.13); // it spins
+      return click(t + duration * 0.84, 1700, 0.6);
+    }
     click(t + duration * 0.12, 1800, 0.35); // mag release
     this.noise(t + duration * 0.2, 0.12, { freq: 600, gain: 0.25 }); // mag slide out
     click(t + duration * 0.62, 1400, 0.45); // mag seated
@@ -243,6 +262,24 @@ class SoundEngine {
     const t = this.ctx.currentTime;
     this.noise(t, 0.16, { type: 'bandpass', freq: 500, freqEnd: 1600, q: 0.7, gain: 0.35 });
     this.tone(t + 0.03, 0.12, { type: 'sine', f0: 170, f1: 60, gain: 0.4 });
+  }
+
+  // A zombie: a hoarse voice that slides down. bite: short and angry
+  playZombie(bite = false) {
+    this.ensureContext();
+    const t = this.ctx.currentTime, long = bite ? 0.32 : 0.7 + Math.random() * 0.5, f = (bite ? 150 : 88) * (0.85 + Math.random() * 0.35);
+    this.tone(t, long, { type: 'sawtooth', f0: f, f1: f * 0.62, gain: bite ? 0.2 : 0.13, drive: true });
+    this.tone(t, long, { type: 'square', f0: f * 1.03 + 9, f1: f * 0.6, gain: 0.05 });
+    this.noise(t, long, { type: 'bandpass', freq: bite ? 1100 : 620, freqEnd: 260, q: 2.2, gain: bite ? 0.5 : 0.3 });
+  }
+
+  // Kill effects that are heard: a dull bang, and what glitters after it
+  playBoom(id) {
+    this.ensureContext();
+    const t = this.ctx.currentTime + (id === 'b_firework' ? 0.3 : id === 'b_nova' ? 0.25 : 0);
+    this.noise(t, 0.4, { freq: 1500, freqEnd: 90, gain: 0.5 });
+    this.tone(t, 0.35, { f0: 130, f1: 38, gain: 0.45 });
+    this.noise(t + 0.05, id === 'b_bolt' ? 0.7 : 0.5, { type: 'highpass', freq: id === 'b_bolt' ? 900 : 4200, gain: id === 'b_bolt' ? 0.12 : 0.09 });
   }
 
   playKnife(what) {
@@ -342,6 +379,25 @@ class SoundEngine {
     else if (what === 'slide') { this.noise(t, 0.4, { type: 'bandpass', freq: 900, freqEnd: 2400, q: 0.8, gain: 0.3 * v }); [880, 1319].forEach((f, i) => this.tone(t + i * 0.09, 0.14, { type: 'square', f0: f, gain: 0.05 * v })); }
     else if (what === 'lose') [392, 330, 262].forEach((f, i) => this.tone(t + i * 0.11, 0.2, { type: 'triangle', f0: f, gain: 0.14 * v }));
     else (what === 'big' ? [523, 659, 784, 1047, 1319, 1568, 2093] : [784, 1047, 1319]).forEach((f, i) => { this.tone(t + i * 0.08, 0.32, { type: 'triangle', f0: f, gain: 0.24 * v }); this.tone(t + i * 0.08, 0.2, { f0: f * 2, gain: 0.08 * v }); });
+  }
+
+  // Air rushing past while surfing: k = 0 (silent) to 1, near: on a ramp it hisses a little
+  wind(k, near = false) {
+    k = Math.round(Math.max(0, Math.min(1, k)) * 40) / 40;
+    if (k === (this.windAt || 0) && near === !!this.windNear || (!this.air && !k)) return;
+    this.windAt = k; this.windNear = near;
+    this.ensureContext();
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (!this.air) {
+      const gain = ctx.createGain(), tone = ctx.createBiquadFilter();
+      gain.gain.value = 0; tone.type = 'lowpass'; tone.Q.value = 0.4;
+      tone.connect(gain).connect(this.sfxGain);
+      const src = [0.63, 0.87].map(rate => { const s = ctx.createBufferSource(); s.buffer = this.noiseBuffer; s.loop = true; s.playbackRate.value = rate; s.connect(tone); s.start(); return s; }); // two speeds: nobody hears it repeat
+      this.air = { gain, tone, src };
+    }
+    this.air.gain.gain.setTargetAtTime(k * 0.16, t, 0.12);
+    this.air.tone.frequency.setTargetAtTime(250 + k * 900 + (near ? 350 : 0), t, 0.08);
+    if (!k) { const { src } = this.air; this.air = null; for (const s of src) s.stop(t + 0.8); }
   }
 
   playUIClick() {

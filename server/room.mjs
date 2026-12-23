@@ -5,13 +5,13 @@
 // ponytail: hits are trusted after range/rate checks - fine among friends, a public
 // server would need position history and line-of-sight checks.
 import { LOBBY, SIDES, DRILLS, AIM_TIME, BOOTHS, laneMap, newTarget, zoneOf, boothOf, inStart } from '../shared/freeroom.mjs';
-import { MODES, MAPS, LEVELS, courseMap, DAMAGE, FIRE_RPM, KNIFE_FAR, BACK, fromBehind, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor, PUSH, canPush } from '../shared/maps.mjs';
-import { PAY } from '../shared/casino.mjs';
+import { MODES, MAPS, LEVELS, courseMap, jumpsOf, DAMAGE, damageOf, FIRE_RPM, KNIFE_FAR, BACK, fromBehind, WAVE, GUN_ORDER, SIZES, BOTS, SKILLS, teamSize, mapsFor, PUSH, canPush } from '../shared/maps.mjs';
+import { PAY, levelOf } from '../shared/casino.mjs';
 import { Casino } from './casino.mjs';
 import { Arcade } from './arcade.mjs';
 import { BOT_NAMES, BOT_GUNS } from './bots.mjs';
 
-export const PROTOCOL = 10;
+export const PROTOCOL = 13;
 // Bad connections must not be an advantage: whoever is cut off keeps no moves or hits from that time
 const LATE_MS = 350, CUT_MS = 700, GONE_MS = 8000;
 const MAX_FIGHTERS = 14;
@@ -27,6 +27,7 @@ const VOTE = {
 };
 const NO_VOTES = { vm: '', vp: '', vs: '', vb: '', vk: '', vd: '' };
 const nobody = { readyState: 0, bufferedAmount: 0, send() {}, close() {}, terminate() {} }; // a bot has no connection
+const ROTTEN = ['', '', 'hoodie', 'denim', 'fireman', 'chefcoat', 'track']; // what the zombies once were
 const RESPAWN_MS = 2500, FREEZE_MS = 3000, START_MS = 5000, END_MS = 15000, PROTECT_MS = 1200;
 const COLORS = ['#ff6a3d', '#4fb2e8', '#5ad58a', '#f0c24a', '#c77dff', '#ff7da8', '#6be0d0', '#d0d4dc', '#a5c84a', '#e07a5a', '#7d93ff', '#d6a77a'];
 
@@ -63,6 +64,7 @@ export class Room {
     this.endsAt = 0;
     this.result = null;
     this.teamScore = null;
+    this.wave = null;              // Zombies: { n, more: still to come, at: when the next wave starts, next: when the next one crawls out }
     this.dirty = false;
     this.casino = new Casino(this);
     this.arcade = new Arcade(this);
@@ -95,10 +97,11 @@ export class Room {
     return {
       t: 'room', name: this.name, code: this.code, phase: this.phase, pick: this.pick, mode: this.mode, map: this.map, size: this.size, bots: this.bots, skill: this.skill, level: this.level, host: this.host, max: this.max,
       left: this.endsAt ? Math.max(0, this.endsAt - this.now()) : 0, result: this.result, records: this.records, teams: this.teamScore,
+      wave: this.wave && { n: this.wave.n, left: this.wave.more + this.list().filter(p => p.zombie && p.alive).length },
       lanes: this.lanes, aimBest: this.aimBest, booths: this.booths.map(({ endsAt, ...b }) => ({ ...b, left: endsAt ? Math.max(0, endsAt - this.now()) : 0 })),
       players: this.list().map(p => ({
         id: p.id, name: p.name, color: p.color, team: p.team, hp: p.hp, alive: p.alive, spec: p.spec, k: p.k, d: p.d, score: p.score,
-        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag, coins: p.coins, wear: p.wear, zone: p.zone, kn: p.kn
+        cp: p.cp, ft: p.ft, bot: p.bot, side: p.side, ready: p.ready, vm: p.vm, vp: p.vp, vs: p.vs, vb: p.vb, vk: p.vk, vd: p.vd, ve: p.ve, vl: p.vl, ping: p.ping, lag: p.lag, coins: p.coins, lvl: p.bot ? 0 : levelOf(p.xp || 0), wear: p.wear, zone: p.zone, kn: p.kn, gun: p.bot ? this.gunFor(p) || p.gun : p.w
       }))
     };
   }
@@ -201,9 +204,10 @@ export class Room {
       } else if (this.phase === 'live' && this.def.pvp) {
         // farthest from the nearest enemy; teams keep their half of the map
         const half = spots.length / 2;
-        const options = spots.map((_, k) => k).filter(k => !p.team || (p.team === 1 ? k < half : k >= half));
+        let options = spots.map((_, k) => k).filter(k => !p.team || (p.team === 1 ? k < half : k >= half));
         const foes = this.active().filter(q => q !== p && q.alive && (!p.team || q.team !== p.team));
-        const dist = (k) => Math.min(99, ...foes.map(q => Math.hypot(q.pos[0] - spots[k][0], q.pos[2] - spots[k][2]))) + Math.random() * 4;
+        const dist = (k) => Math.min(p.zombie ? 14 : 99, ...foes.map(q => Math.hypot(q.pos[0] - spots[k][0], q.pos[2] - spots[k][2]))) + Math.random() * 4; // zombies come from anywhere that is not close
+        if (p.zombie) options = spots.map((_, k) => k);
         i = options.map(k => [dist(k), k]).sort((a, b) => b[0] - a[0])[0][1];
       } else {
         i = this.list().indexOf(p);
@@ -216,7 +220,7 @@ export class Room {
     p.zone = 'hall';
     p.yaw = s[3];
     if (p.bot) p.gun = BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
-    p.hp = 100;
+    p.hp = p.zombie ? Math.round(WAVE.hp(this.wave.n) * (p.fast ? 0.6 : 1)) : 100;
     p.alive = !p.spec;
     p.life++;
     p.spawnedAt = this.now() + freeze;
@@ -306,14 +310,15 @@ export class Room {
     this.roundAt = 0;
     this.zoneAt = 0;
     this.endsAt = this.now() + FREEZE_MS + this.def.time * 1000;
-    this.teamScore = this.def.teams ? [0, 0] : null;
+    this.teamScore = this.def.teams && !this.def.waves ? [0, 0] : null;
+    this.wave = this.def.waves ? { n: 0, more: 0, at: this.now() + FREEZE_MS + 2000, next: 0 } : null;
     this.booths.forEach((_, i) => this.stopAim(i));
     this.clearTargets();
     for (const p of this.players.values()) Object.assign(p, { k: 0, d: 0, score: 0, cp: 0, ft: 0, ready: false, ...NO_VOTES, ve: '', vl: false });
     this.cast();
     this.flush(true); // clients load the map before anyone spawns
     for (const p of this.players.values()) p.alive = false; // so spawns only avoid players already placed
-    for (const p of this.players.values()) if (p.spec || !this.def.versus) this.spawn(p, p.spec ? 0 : FREEZE_MS);
+    for (const p of this.players.values()) if (p.spec || !(this.def.versus || p.zombie)) this.spawn(p, p.spec ? 0 : FREEZE_MS);
     if (this.def.versus) this.startRound();
     if (this.mapDef.targets) for (let k = 0; k < 6; k++) this.addTarget();
   }
@@ -333,7 +338,8 @@ export class Room {
     this.setBots([]);
     if (def.teams) for (const p of line) if (!p.team) p.team = this.smaller(p);
     let bots = +this.bots;
-    if (def.coop) bots ||= Math.max(3, line.length + 1);
+    if (def.waves) bots = 6 + 2 * line.length; // so many at the same time
+    else if (def.coop) bots ||= Math.max(3, line.length + 1);
     else if (this.mapDef.dummies) bots = Math.min(bots || 6, this.mapDef.dummies.length);
     else if (!def.pvp) bots = 0;
     const teams = [], count = [1, 2].map(t => line.filter(p => p.team === t).length);
@@ -343,6 +349,39 @@ export class Room {
       teams.push(t);
     }
     this.setBots(teams);
+    if (def.waves) this.list().filter(p => p.bot).forEach((p, i) => Object.assign(p, { zombie: true, name: `Zombie ${i + 1}`, kn: 2 }));
+  }
+
+  // Zombies: a wave is over when all of them lie on the ground. Whoever was caught is back for the next one
+  tickWaves(now) {
+    const w = this.wave, all = this.active(), people = all.filter(p => !p.bot), dead = all.filter(p => p.zombie && !p.alive), up = all.length - people.length - dead.length;
+    if (!people.some(p => p.alive)) return this.finish();
+    if (w.at) {
+      if (now < w.at) return;
+      Object.assign(w, { n: w.n + 1, at: 0, more: WAVE.size(w.n + 1, people.length) });
+      this.all({ t: 'wave', n: w.n });
+      this.dirty = true;
+    }
+    if (w.more && dead.length && now >= w.next) {
+      const z = dead[Math.floor(Math.random() * dead.length)];
+      z.fast = w.n > 2 && Math.random() < 0.2; // some of them run
+      z.wear = { char: 'c_zombie', outfit: z.fast ? 'basket' : ROTTEN[Math.floor(Math.random() * ROTTEN.length)] };
+      this.dirty = true;
+      this.spawn(z);
+      w.more--;
+      w.next = now + 350;
+    } else if (!w.more && !up) {
+      const pay = PAY.wave * w.n;
+      this.all({ t: 'wave', n: w.n, done: pay });
+      for (const p of people) {
+        this.casino.give(p, pay, 'Wave survived');
+        if (w.n >= this.def.limit) continue;
+        if (p.alive) p.hp = 100; else this.spawn(p);
+      }
+      if (w.n >= this.def.limit) { w.won = true; return this.finish(); }
+      w.at = now + WAVE.rest;
+      this.dirty = true;
+    }
   }
 
   // Versus: a round ends when one team is out
@@ -380,7 +419,7 @@ export class Room {
 
   finish(why = '') {
     if (this.phase !== 'live') return;
-    const order = this.ranking();
+    const order = this.ranking().filter(p => !p.zombie);
     let title = 'Draw', name = order[0]?.name, lost = 0;
     if (this.teamScore) {
       const [r, b] = this.teamScore, team = r > b ? 1 : 2, won = order.filter(p => p.team === team);
@@ -389,6 +428,9 @@ export class Room {
         title = this.def.coop ? (team === 1 ? 'You beat the bots' : 'The bots win') : team === 1 ? 'Red team wins' : 'Blue team wins';
         if (this.def.versus && won.length === 1) { title = '{0} wins'; name = won[0].name; }
       }
+    } else if (this.wave) {
+      title = this.wave.won ? 'You survived all waves' : 'The zombies got you in wave {0}';
+      name = this.wave.n;
     } else if (this.mode === 'training' || this.mode === 'freerun') {
       title = 'Match over';
     } else if (this.mode === 'parkour') {
@@ -403,7 +445,7 @@ export class Room {
       this.notice('{0}. {1}: {2} s, +{3} coins', i + 1, p.name, (p.ft / 1000).toFixed(2), PAY.podium[i]);
     });
     if (this.def.pvp) for (const p of this.active()) { // paid for the whole match, more for the winners
-      const won = this.teamScore ? lost && p.team !== lost : title === '{0} wins' && p === order[0];
+      const won = this.wave ? this.wave.won : this.teamScore ? lost && p.team !== lost : title === '{0} wins' && p === order[0];
       this.casino.give(p, PAY.match + (won ? PAY.win : 0), 'Match');
     }
     // Versus: winners stay, losers go to the back of the line if somebody is waiting
@@ -431,7 +473,7 @@ export class Room {
     this.phase = 'lobby';
     this.endsAt = 0;
     this.result = null;
-    this.teamScore = null;
+    this.teamScore = this.wave = null;
     this.clearTargets();
     this.setBots([]);
     for (const p of this.players.values()) Object.assign(p, { ready: false, ve: '', vl: false, ...NO_VOTES });
@@ -451,28 +493,30 @@ export class Room {
     const knife = Object.hasOwn(BACK, m.w); // allowed next to every gun, but only up close
     if (gun && gun !== m.w && !knife) return;
     if (knife && Math.hypot(v.pos[0] - p.pos[0], v.pos[1] - p.pos[1], v.pos[2] - p.pos[2]) > KNIFE_FAR) return;
-    if (now < v.spawnedAt + PROTECT_MS || now - p.lastHit < 60000 / FIRE_RPM[m.w] * 0.6) return;
+    if (now < v.spawnedAt + (v.zombie ? 0 : PROTECT_MS) || now - p.lastHit < 60000 / FIRE_RPM[m.w] * 0.6) return;
     p.lastHit = now;
-    v.hp = Math.max(0, v.hp - (knife && fromBehind(p.pos, v.pos) ? BACK : DAMAGE)[m.w]);
+    const part = knife ? '' : typeof m.b === 'string' ? m.b : 'chest', d = p.zombie ? WAVE.hurt(this.wave.n, this.skill) : knife ? (fromBehind(p.pos, v.pos) ? BACK : DAMAGE)[m.w] : damageOf(m.w, part);
+    v.hp = Math.max(0, v.hp - d);
     v.hurtBy = p.id;
     v.hurtAt = now;
-    this.all({ t: 'hurt', id: v.id, by: p.id, hp: v.hp });
-    if (!v.hp) this.kill(v, p, m.w);
+    this.all({ t: 'hurt', id: v.id, by: p.id, hp: v.hp, d, b: part });
+    if (!v.hp) this.kill(v, p, p.zombie ? '' : m.w, part);
   }
 
-  kill(v, by, w) {
+  kill(v, by, w, part = '') {
     v.alive = false;
     v.hp = 0;
     v.d++;
-    this.all({ t: 'kill', id: v.id, by: by?.id || 0, w });
+    this.all({ t: 'kill', id: v.id, by: by?.id || 0, w, ...(part === 'head' && { head: 1 }) });
     if (by) {
       by.k++;
-      this.casino.give(by, PAY.kill, 'Kill');
+      this.casino.give(by, v.zombie ? PAY.zombie : PAY.kill, v.zombie ? '' : 'Kill'); // '': no jingle for every single zombie
       if (this.mode !== 'koth') by.score++;
       if (this.teamScore && !this.def.versus) this.teamScore[by.team - 1]++;
       if (this.mode === 'gungame' && by.score < this.def.limit) this.send(by, { t: 'gun', gun: this.gunFor(by) });
     }
     this.dirty = true;
+    if (this.wave) return; // see tickWaves
     if (this.def.versus) {
       if (this.roundAt || this.active().some(p => p.team === v.team && p.alive)) return;
       const win = 3 - v.team;
@@ -516,7 +560,7 @@ export class Room {
   checkpoint(p, i) {
     const course = this.courseOf(p), now = this.now(), c = course?.cps[i];
     if (!c || i !== p.cp || !p.start || now < p.start) return;
-    if (Math.hypot(p.pos[0] - c.x, p.pos[2] - c.z) > 6 || Math.abs(p.pos[1] - c.y) > 4) return;
+    if (Math.hypot(p.pos[0] - c.x, p.pos[2] - c.z) > (c.r || 6) || Math.abs(p.pos[1] - c.y) > 4) return;
     p.cp++;
     this.dirty = true;
     if (p.cp < course.cps.length) return this.casino.give(p, PAY.checkpoint, '');
@@ -530,7 +574,7 @@ export class Room {
       this.casino.give(p, (rec.id === p.id ? PAY.better : PAY.record) * PAY.jump[level], 'Course record');
       this.notice('{0} has the new record: {1} s', p.name, (ms / 1000).toFixed(2));
     }
-    this.casino.give(p, (MAPS[id].path.length - 1) * PAY.jump[level], 'Course finished');
+    this.casino.give(p, jumpsOf(MAPS[id]) * PAY.jump[level], 'Course finished');
     if (course.free || this.mode !== 'parkour') return;
     if (first) this.endsAt = Math.min(this.endsAt, now + 60000);
     if (this.list().every(q => q.ft)) this.endsAt = Math.min(this.endsAt, now + 10000);
@@ -705,10 +749,19 @@ export class Room {
         return;
       case 'hit': return this.hit(p, m);
       case 'hold': // the others see what I have in my hands
+        if (isGun(m.w) && !Object.hasOwn(BACK, m.w) && p.w !== m.w) { p.w = m.w; this.dirty = true; }
         if (p.kn === !!m.k) return;
         p.kn = !!m.k;
         this.dirty = true;
         return;
+      case 'load': // changes the magazine
+        if (isGun(m.w) && p.alive && !p.spec) this.pose({ t: 'load', id: p.id, w: m.w }, p);
+        return;
+      case 'dance': { // everywhere but in a fight; again, or moving, stops it
+        if (!p.alive || p.spec || (this.phase === 'live' && this.def.pvp) || p.seen - (p.dancedAt || 0) < 300 && m.on) return;
+        p.dancedAt = p.seen;
+        return this.all({ t: 'dance', id: p.id, d: m.on ? p.wear.dance || 'wave' : '' });
+      }
       case 'thit': return this.hitTarget(p, m.i);
       case 'cp': return this.checkpoint(p, m.i);
       case 'fell': return this.fell(p);
@@ -811,6 +864,7 @@ export class Room {
     this.arcade.tick();
     if (now - (this.sentAt || 0) > 3000) this.dirty = true; // refreshes pings
     if (this.phase === 'live') {
+      if (this.wave) this.tickWaves(now);
       if (this.roundAt && now >= this.roundAt) this.startRound();
       for (const p of this.players.values()) if (p.respawnAt && now >= p.respawnAt) this.spawn(p);
       if (this.mode === 'koth' && now - this.zoneAt >= 1000) {

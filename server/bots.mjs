@@ -1,7 +1,7 @@
 // Bots: they use the same movement and the same hit check as players, and they aim
 // at where you were a moment ago, so dodging works against them.
-import { FIRE_RPM } from '../shared/maps.mjs';
-import { PLAYER, newBody, stepPlayer, blocked, rayWorld, rayBox, hitbox } from '../shared/physics.mjs';
+import { FIRE_RPM, WAVE } from '../shared/maps.mjs';
+import { PLAYER, MOVE, newBody, stepPlayer, blocked, rayWorld, rayBody } from '../shared/physics.mjs';
 
 // notice: ms before reacting, lag: how fast the aim follows, err: aim error in degrees, turn: rad/s, rest: ms between bursts
 const SKILL = {
@@ -10,7 +10,7 @@ const SKILL = {
   hard:   { notice: 240, lag: 14, err: 1.5, turn: 11,  rest: 300 }
 };
 export const BOT_NAMES = ['Atlas', 'Nova', 'Rex', 'Juno', 'Echo', 'Milo', 'Vera', 'Otto', 'Zed', 'Iris', 'Kai', 'Lena'];
-export const BOT_GUNS = ['ak47', 'm4a1', 'vandal', 'phantom', 'mp9'];
+export const BOT_GUNS = ['ak47', 'm4a1', 'vandal', 'phantom', 'mp9', 'spectre'];
 const STEP = 1 / 64, CELL = 0.5;
 
 // ---------- where can one walk? ----------
@@ -72,20 +72,20 @@ export function spotAt(g, x, y, z, reach = 1) {
 }
 
 // Breadth-first: a few thousand spots at most, well under a millisecond
-export function findPath(g, a, b) {
+// near: when there is no way, go to the reachable spot closest to it instead
+export function findPath(g, a, b, near = false) {
   if (!a || !b) return null;
   const from = g.from.fill(-1), queue = [a];
   from[a.id] = a.id;
+  const back = (end) => { const path = []; for (let m = end; m !== a; m = g.nodes[from[m.id]]) path.push(m); return path.reverse(); };
   for (let q = 0; q < queue.length; q++) {
     const n = queue[q];
-    if (n === b) {
-      const path = [];
-      for (let m = b; m !== a; m = g.nodes[from[m.id]]) path.push(m);
-      return path.reverse();
-    }
+    if (n === b) return back(b);
     for (const m of links(g, n)) if (from[m.id] < 0) { from[m.id] = n.id; queue.push(m); }
   }
-  return null;
+  if (!near) return null;
+  const off = (n) => Math.hypot(n.x - b.x, n.z - b.z) + Math.abs(n.y - b.y) * 0.5;
+  return back(queue.reduce((s, n) => (off(n) < off(s) ? n : s), a));
 }
 
 // Straight walk from here to there with floor all the way
@@ -115,7 +115,7 @@ export class Bot {
     this.foe = null; this.sees = false; this.seenAt = 0;
     this.aim = null; this.off = [0, 0]; this.offTo = [0, 0]; this.offAt = 0;
     this.strafe = 1; this.strafeAt = 0;
-    this.shotAt = 0; this.burst = 0;
+    this.shotAt = 0; this.burst = 0; this.bite = 0; this.leap = false;
     this.home = p.pos.slice();
     this.stuck = 0;
   }
@@ -147,12 +147,82 @@ export class Bot {
   step(now) {
     const b = this.b, r = this.room, dt = STEP, input = { x: 0, z: 0 };
     if (now >= this.p.spawnedAt) {
-      if (r.def.pvp) this.fight(now, dt, input);
+      if (this.p.zombie) this.hunt(now, dt, input);
+      else if (r.def.pvp) this.fight(now, dt, input);
       else this.stroll(now, input);
     }
     stepPlayer(b, input, r.mapDef.boxes, dt);
     this.p.pos = [b.x, b.y, b.z, this.yaw, this.pitch];
     if (r.mapDef.killY !== undefined && b.y < r.mapDef.killY) r.fell(this.p);
+  }
+
+  // Along the path; gives back the spot it walks to
+  walk(dt, input) {
+    const b = this.b, g = gridFor(this.room.mapDef);
+    if (!this.path?.length) return null;
+    while (this.path.length && Math.hypot(this.path[0].x - b.x, this.path[0].z - b.z) < 0.35 && Math.abs(this.path[0].y - b.y) < 0.9) this.path.shift();
+    let n = this.path[0];
+    if (n) {
+      for (let i = Math.min(9, this.path.length - 1); i > 0; i--) {
+        if (Math.abs(this.path[i].y - b.y) < 0.05 && walkable(g, b.x, b.y, b.z, this.path[i])) { n = this.path[i]; break; }
+      }
+      const dx = n.x - b.x, dz = n.z - b.z, d = Math.hypot(dx, dz) || 1;
+      // steer against the sideways drift, so it stays on narrow planks
+      const vx = dx / d * 6.6 - b.vx * 0.6, vz = dz / d * 6.6 - b.vz * 0.6, l = Math.hypot(vx, vz) || 1;
+      input.x = vx / l; input.z = vz / l;
+      input.pressed = b.ground && n.y > b.y + 0.55 && d < 1.3;
+      // Wedged somewhere: hop and pick another way
+      this.stuck = Math.hypot(b.vx, b.vz) < 0.8 ? this.stuck + dt : 0;
+      if (this.stuck > 0.6) { this.stuck = 0; input.pressed = true; this.pathAt = 0; }
+    }
+    return n;
+  }
+
+  // Zombies only know one thing: the nearest player
+  hunt(now, dt, input) {
+    const r = this.room, b = this.b, w = r.wave;
+    if (now >= this.thinkAt) {
+      this.thinkAt = now + 180 + Math.random() * 80;
+      let foe = null, near = Infinity;
+      for (const q of this.enemies()) { const d = Math.hypot(q.pos[0] - b.x, (q.pos[1] - b.y) * 2, q.pos[2] - b.z); if (d < near) { near = d; foe = q; } }
+      this.foe = foe;
+      if (foe && now >= this.pathAt) {
+        const g = gridFor(r.mapDef);
+        this.path = findPath(g, spotAt(g, b.x, b.y, b.z, 2), spotAt(g, foe.pos[0], foe.pos[1], foe.pos[2], 3), true);
+        this.pathAt = now + (near < 8 ? 250 : 700) + Math.random() * 300;
+      }
+    }
+    const foe = this.foe?.alive ? this.foe : null;
+    if (!foe) return;
+    const dx = foe.pos[0] - b.x, dz = foe.pos[2] - b.z, dy = foe.pos[1] - b.y, d = Math.hypot(dx, dz) || 1, close = d < 6 && Math.abs(dy) < 0.6 && walkable(gridFor(r.mapDef), b.x, b.y, b.z, { x: foe.pos[0], z: foe.pos[2] });
+    let look = null;
+    if (close) { if (d > 1.3) { input.x = dx / d; input.z = dz / d; } } else look = this.walk(dt, input);
+    for (const q of r.active()) if (q.zombie && q !== this.p && q.alive) { // not all on the same spot
+      const x = b.x - q.pos[0], z = b.z - q.pos[2], far = Math.hypot(x, z);
+      if (far < 0.8 && far > 0.01 && Math.abs(b.y - q.pos[1]) < 1) { input.x += x / far * 0.5; input.z += z / far * 0.5; }
+    }
+    // Standing on something they cannot climb does not help: they leap up from below
+    if (b.ground && !close && dy > 0.55 && dy < 4 && d < 4.5 && !this.path?.length && now >= this.shotAt) {
+      b.vy = Math.sqrt(2 * MOVE.gravity * (dy + 0.55)); b.ground = false; b.coyote = 0;
+      this.shotAt = now + 1200;
+      this.leap = true;
+    }
+    if (b.ground) this.leap = false;
+    if (this.leap && d > 0.9) { input.x = dx / d; input.z = dz / d; }
+    const l = Math.hypot(input.x, input.z), pace = this.p.fast ? 1 : WAVE.pace(w.n, r.skill) * (0.92 + this.p.id % 5 * 0.04);
+    if (l > 0) { input.x *= pace / Math.max(1, l); input.z *= pace / Math.max(1, l); }
+    const want = look && !close ? Math.atan2(b.x - look.x, b.z - look.z) : Math.atan2(-dx, -dz);
+    this.yaw += Math.max(-7 * dt, Math.min(7 * dt, Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw))));
+    const reach = d < 1.9 && Math.abs(dy) < 1.7;
+    if (this.bite) { // the arm is on its way: whoever steps back in time is lucky
+      if (now < this.bite) return;
+      this.bite = 0;
+      if (reach) r.hit(this.p, { id: foe.id, w: 'knife' });
+    } else if (reach && now >= this.shotAt) {
+      this.shotAt = now + 950;
+      this.bite = now + 230;
+      r.all({ t: 'shoot', id: this.p.id, e: foe.pos.slice(0, 3), w: 'knife' });
+    }
   }
 
   // Practice bots only walk up and down
@@ -182,24 +252,7 @@ export class Bot {
         const floor = spotAt(g, b.x + wx / wl * 1.1, b.y, b.z + wz / wl * 1.1, 0);
         if (floor && Math.abs(floor.y - b.y) < 0.6) { input.x = wx / wl; input.z = wz / wl; } else this.strafe = -this.strafe;
       }
-    } else if (!inZone && this.path?.length) {
-      while (this.path.length && Math.hypot(this.path[0].x - b.x, this.path[0].z - b.z) < 0.35 && Math.abs(this.path[0].y - b.y) < 0.9) this.path.shift();
-      let n = this.path[0];
-      if (n) {
-        for (let i = Math.min(9, this.path.length - 1); i > 0; i--) {
-          if (Math.abs(this.path[i].y - b.y) < 0.05 && walkable(g, b.x, b.y, b.z, this.path[i])) { n = this.path[i]; break; }
-        }
-        const dx = n.x - b.x, dz = n.z - b.z, d = Math.hypot(dx, dz) || 1;
-        // steer against the sideways drift, so it stays on narrow planks
-        const vx = dx / d * 6.6 - b.vx * 0.6, vz = dz / d * 6.6 - b.vz * 0.6, l = Math.hypot(vx, vz) || 1;
-        input.x = vx / l; input.z = vz / l;
-        input.pressed = b.ground && n.y > b.y + 0.55 && d < 1.3;
-        look = n;
-        // Wedged somewhere: hop and pick another way
-        this.stuck = Math.hypot(b.vx, b.vz) < 0.8 ? this.stuck + dt : 0;
-        if (this.stuck > 0.6) { this.stuck = 0; input.pressed = true; this.pathAt = 0; }
-      }
-    }
+    } else if (!inZone) look = this.walk(dt, input);
 
     // ---- aiming ----
     let wantYaw = this.yaw, wantPitch = 0;
@@ -231,14 +284,14 @@ export class Bot {
     this.shotAt = now + gap * (w === 'awp' ? 1.3 : 1.02) + (--this.burst <= 0 ? sk.rest * (0.6 + Math.random() * 0.8) : 0);
     const c = Math.cos(this.pitch), o = { x: b.x, y: b.y + PLAYER.eye, z: b.z };
     const d = { x: -Math.sin(this.yaw) * c, y: Math.sin(this.pitch), z: -Math.cos(this.yaw) * c };
-    let t = rayWorld(o, d, r.mapDef.boxes).t, hit = null;
+    let t = rayWorld(o, d, r.mapDef.boxes).t, hit = null, part = '';
     for (const q of this.enemies()) {
-      const h = rayBox(o, d, hitbox(...q.pos));
-      if (h < t) { t = h; hit = q; }
+      const h = rayBody(o, d, q.pos[0], q.pos[1], q.pos[2], q.pos[3]);
+      if (h.t < t) { t = h.t; hit = q; part = h.part; }
     }
     const e = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t].map(v => Math.round(v * 1000) / 1000);
     r.all({ t: 'shoot', id: p.id, e, w });
-    if (hit) r.hit(p, { id: hit.id, w });
+    if (hit) r.hit(p, { id: hit.id, w, b: part });
   }
 }
 

@@ -4,8 +4,8 @@ import { settingsManager } from './SettingsManager.js';
 
 export const KEY_GROUPS = {
   Moving: { KeyW: 'Forward', KeyS: 'Backward', KeyA: 'Left', KeyD: 'Right', Space: 'Jump', ShiftLeft: 'Walk quietly' },
-  Weapons: { Digit1: 'Main gun', Digit2: 'Pistol', Digit3: 'Knife', KeyQ: 'Last weapon', KeyR: 'Reload the gun', KeyG: 'Choose weapons', KeyV: 'Inspect knife', KeyX: 'Hide the knife on courses' },
-  Room: { KeyE: 'Press buttons, push, join in', KeyF: 'Watch others', KeyB: 'Back to the hall', KeyT: 'Restart the course', Tab: 'Player list', Enter: 'Chat' },
+  Weapons: { Digit1: 'Main gun', Digit2: 'Pistol', Digit3: 'Knife', KeyQ: 'Last weapon', KeyR: 'Reload the gun', KeyG: 'Choose weapons', KeyV: 'Inspect weapon', KeyX: 'Hide the knife on courses' },
+  Room: { KeyE: 'Press buttons, push, join in', KeyF: 'Watch others', KeyB: 'Back to the hall', KeyT: 'Restart the course', KeyH: 'Dance', Tab: 'Player list', Enter: 'Chat' },
   Other: { KeyM: 'Sound on or off', KeyC: 'Infinite ammo in drills', KeyL: 'Song lyrics on courses' }
 };
 const ALL = new Set(Object.values(KEY_GROUPS).flatMap(Object.keys));
@@ -15,6 +15,8 @@ export const onKeys = (f) => listeners.push(f);
 const clean = (m) => { // from the save file: only known actions, no key twice
   const out = {};
   for (const id of ALL) if (typeof m?.[id] === 'string' && m[id] && m[id] !== 'Escape') out[id] = m[id];
+  // An action that came with an update and whose key the player already uses gets the one that became free
+  for (const id of ALL) if (!out[id] && Object.values(out).includes(id)) { const used = new Set([...ALL].map(k => out[k] || k)), free = [...ALL].find(k => !used.has(k)); if (free) out[id] = free; }
   const used = [...ALL].map(id => out[id] || id);
   return new Set(used).size === used.length ? out : {};
 };

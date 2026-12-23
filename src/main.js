@@ -18,14 +18,23 @@ import { ScoreSystem } from './gamemodes/ScoreSystem.js';
 import { CrosshairRenderer } from './ui/CrosshairRenderer.js';
 import { ITEMS } from '../shared/casino.mjs';
 import { wallet, saveWallet, worn, earn, onWallet, coins } from './core/wallet.js';
+import { levelOf, xpFor, GIFTS, giftOf } from '../shared/casino.mjs';
 import { ACHIEVEMENTS, DAILY_BONUS, dailyOf, finishRun, open as openTasks } from './core/tasks.js';
 import { t, missing, scanPage, applyLanguage, onLanguage, setLanguage, lang } from './core/i18n.js';
 import { gameKey, keyed, onKeys } from './core/keys.js';
+import { mapPicture, arenaPicture } from './online/mapPictures.js';
+import { MAPS } from '../shared/maps.mjs';
+import { drillArt } from './ui/drillArt.js';
 import { setupKeysPage } from './ui/KeysPage.js';
 import { setupLyricsPage } from './ui/LyricsPage.js';
 import { setupOnlineMenu } from './online/OnlineMenu.js';
 import { MODES as ONLINE_MODES, KNIFE_REACH } from '../shared/maps.mjs';
 import { version } from '../package.json';
+
+// Rooms you are not in and players who are not here stay in the scene, hidden: three.js would still work out where
+// all of their parts are, every frame. When they come back they are placed again before they are drawn
+const placeAll = THREE.Object3D.prototype.updateMatrixWorld;
+THREE.Object3D.prototype.updateMatrixWorld = function (force) { if (this.visible) placeAll.call(this, force); else if (force) this.matrixWorldNeedsUpdate = true; };
 
 // Expose THREE for debugging/console tooling
 window.THREE = THREE;
@@ -72,13 +81,14 @@ class AimGameApp {
     requestAnimationFrame(this.animate);
   }
 
-  // Settings has four pages behind one button of the main menu
+  // Settings has several pages behind one button of the main menu
   showTab(id) {
     const nav = document.getElementById('settings-nav');
     const inSettings = !!nav.querySelector(`[data-tab="${id}"]`);
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${id}`));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === (inSettings ? 'settings' : id)));
     nav.classList.toggle('hidden', !inSettings);
+    nav.parentElement.classList.toggle('in-settings', inSettings);
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
     if (id === 'weapons') this.takeWeaponPictures();
   }
@@ -174,6 +184,7 @@ class AimGameApp {
     // Connect Weapon Raycast callback
     this.weaponController.onRaycastShoot = (raycaster, muzzlePos) => this.handleShootRay(raycaster, muzzlePos);
     this.weaponController.onAmmoChange = (current, max) => this.updateAmmoHUD(current, max);
+    this.weaponController.onReload = () => this.online?.reloads();
 
     // Load initial map
     this.mapManager.loadMap(this.selectedMapId);
@@ -307,6 +318,7 @@ class AimGameApp {
 
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
+      if (this.isCountingDown) this.lostMouse = !locked; // Esc or Alt+Tab during 3-2-1: the drill begins paused
       if (locked && this.isPaused) {
         this.resumeGame();
       } else if (!locked && this.isPlaying && !this.isPaused) {
@@ -368,6 +380,7 @@ class AimGameApp {
 
       // Ensure pointer lock is maintained when aiming or shooting so aim never hits monitor edges
       this.lockPointer();
+      this.stayAwake(true);
 
       if (e.button === 0) {
         // Left Click: Shoot
@@ -391,6 +404,7 @@ class AimGameApp {
     }, { passive: true });
 
     window.addEventListener('mouseup', (e) => {
+      if (this.awake && !e.buttons) this.stayAwake(false);
       if (e.button === 0) {
         this.online?.release();
         this.weaponController.stopShooting();
@@ -472,14 +486,16 @@ class AimGameApp {
         if (this.crosshairCanvas) this.crosshairCanvas.style.opacity = '0';
         if (this.weaponController.weaponMesh) this.weaponController.weaponMesh.visible = false;
       }
-      this.camera.fov = (settingsManager.get('fov') || 103) / def.adsZoom;
+      this.weaponController.fov = (settingsManager.get('fov') || 103) / def.adsZoom;
+      if (def.scopeType === 'sniper') this.camera.fov = this.weaponController.fov; // the scope is there at once
     } else {
       this.sniperScope.classList.add('hidden');
       if (this.crosshairCanvas) this.crosshairCanvas.style.opacity = '1';
       if (this.weaponController.weaponMesh) {
         this.weaponController.weaponMesh.visible = !this.weaponController.meshHidden;
       }
-      this.camera.fov = settingsManager.get('fov') || 103;
+      this.weaponController.fov = settingsManager.get('fov') || 103;
+      if (def.scopeType === 'sniper' || !this.isPlaying || this.isPaused) this.camera.fov = this.weaponController.fov;
     }
     this.camera.updateProjectionMatrix();
   }
@@ -574,6 +590,7 @@ class AimGameApp {
   updateCameraRotation() {
     this._camEuler.x = Math.min(Math.PI / 2 - 0.02, this.cameraPitch + this.weaponController.recoil.pitch); // recoil never flips the view over
     this._camEuler.y = this.cameraYaw + this.weaponController.recoil.yaw;
+    this._camEuler.z = this.weaponController.recoil.roll;
     this.camera.quaternion.setFromEuler(this._camEuler);
   }
 
@@ -885,6 +902,7 @@ class AimGameApp {
       const best = settingsManager.get('bests')?.[mode.id] || 0;
 
       card.innerHTML = `
+        ${drillArt(mode.id)}
         <div class="card-top-row">
           <span class="card-header-badge">${t(mode.category)}</span>
           <span class="diff-badge">${t(diffMap[mode.id] || 'Medium')}</span>
@@ -1006,6 +1024,7 @@ class AimGameApp {
     if (this.loadout[slot] === id) return;
     this.loadout = { ...this.loadout, [slot]: id };
     settingsManager.set('loadout', this.loadout);
+    this.renderHome();
     if (slot === 'knife') this.weaponController.setKnife(id);
     else if (held || !this.isPlaying) this.selectWeapon(id);
     if (this.lastWeapon && !this.carried().includes(this.lastWeapon)) this.lastWeapon = '';
@@ -1032,14 +1051,15 @@ class AimGameApp {
     const list = document.getElementById('choose-list'), own = wallet();
     const tile = (id, name) => `<button type="button" class="pick ${Object.values(this.loadout).includes(id) ? 'selected' : ''}" data-weapon="${id}"><img class="weapon-pic" alt="" ${weaponImages[id] ? `src="${weaponImages[id]}"` : ''} /><span>${KNIVES[id] ? t(name) : name}</span></button>`;
     const guns = (slot) => Object.values(WEAPON_DEFINITIONS).filter(w => slotOf(w.id) === slot).map(w => tile(w.id, w.name)).join('');
-    const skins = (slot, title) => {
+    const skins = (slot, title, none = 'Plain') => {
       const mine = own.own.filter(id => ITEMS[id].slot === slot);
-      return `<div class="pick-skins"><b>${t(title)}</b>${mine.length ? ['', ...mine].map(id => `<button type="button" class="btn-chip ${(own.wear[slot] || '') === id ? 'selected' : ''}" data-skin="${slot}:${id}">${id ? `<i style="background:${ITEMS[id].c}"></i>${t(ITEMS[id].name)}` : t('Plain')}</button>`).join('') : `<span>${t('Skins are sold in the casino of the Free Room')}</span>`}</div>`;
+      return `<div class="pick-skins"><b>${t(title)}</b>${mine.length ? ['', ...mine].map(id => `<button type="button" class="btn-chip ${(own.wear[slot] || '') === id ? 'selected' : ''}" data-skin="${slot}:${id}">${id ? `${ITEMS[id].c ? `<i style="background:${ITEMS[id].c}"></i>` : ''}${t(ITEMS[id].name)}` : t(none)}</button>`).join('') : `<span>${t('Sold in the casino of the Free Room')}</span>`}</div>`;
     };
     list.innerHTML = `<h3><span class="key-chip">1</span> ${t('Main gun')}</h3><div class="picks">${guns('main')}</div>
       <h3><span class="key-chip">2</span> ${t('Pistol')}</h3><div class="picks">${guns('side')}</div>
       <h3><span class="key-chip">3</span> ${t('Knife')}</h3><div class="picks">${Object.entries(KNIVES).map(([id, k]) => tile(id, k.name)).join('')}</div>
-      ${skins('skin', 'Weapon skins')}${skins('knife', 'Knife skins')}`;
+      ${skins('skin', 'Weapon skins')}${skins('knife', 'Knife skins')}
+      <h3>${t('You')}</h3>${skins('char', 'Characters', 'None')}${skins('pet', 'Pets', 'None')}${skins('boom', 'Kill effects', 'Sparks')}${skins('dance', 'Dances', 'Wave')}`;
     this.showKeys();
     list.querySelectorAll('.pick').forEach(b => b.addEventListener('click', () => { soundManager.playUIClick(); this.equip(b.dataset.weapon); }));
     list.querySelectorAll('[data-skin]').forEach(b => b.addEventListener('click', () => {
@@ -1071,60 +1091,23 @@ class AimGameApp {
     const container = document.getElementById('maps-grid-container');
     container.innerHTML = '';
 
-    Object.values(MAP_DEFINITIONS).forEach((map, i) => {
-      const card = document.createElement('div');
-      const isSelected = map.id === this.selectedMapId;
-      card.className = `card-item ${isSelected ? 'selected' : ''}`;
-      card.style.setProperty('--i', i);
-
-      card.innerHTML = `
-        <div class="card-top-row">
-          <span class="card-header-badge">${t({ volt: 'Dark', cyberpunk: 'Dark', synthwave: 'Dark', cs: 'Daylight', valorant: 'Bright', arctic: 'Bright' }[map.theme] || 'Arena')}</span>
-        </div>
-        <h3 class="card-title-text">${t(map.name)}</h3>
-        <p class="card-body-desc">${t(map.description)}</p>
-        <div class="card-bottom-actions">
-          <button type="button" class="btn-card-sound btn-map-inspect" title="${t('Look around this arena')}">${t('Inspect')}</button>
-          <button type="button" class="btn-card-action btn-map-select">${t(isSelected ? 'Selected' : 'Select')}</button>
-        </div>
-      `;
-
-      const selectMap = () => {
+    for (const map of Object.values(MAP_DEFINITIONS)) {
+      const card = document.createElement('div'), on = map.id === this.selectedMapId;
+      card.className = `arena ${on ? 'selected' : ''}`;
+      card.dataset.arena = map.id;
+      card.style.backgroundImage = `url(${arenaPicture[map.id] || ''})`;
+      card.innerHTML = `<button type="button" class="arena-pick" title="${t(map.description)}" aria-pressed="${on}">${t(map.name)}</button><button type="button" class="arena-look" title="${t('Look around this arena')}">${t('Inspect')}</button>`;
+      const pick = () => {
         soundManager.playUIClick();
-        document.querySelectorAll('#maps-grid-container .card-item').forEach(c => {
-          c.classList.remove('selected');
-          const selBtn = c.querySelector('.btn-map-select');
-          if (selBtn) selBtn.textContent = t('Select');
-        });
-        card.classList.add('selected');
-        const selBtn = card.querySelector('.btn-map-select');
-        if (selBtn) selBtn.textContent = t('Selected');
-
+        container.querySelectorAll('.arena').forEach(c => { c.classList.toggle('selected', c === card); c.firstChild.setAttribute('aria-pressed', c === card); });
         this.selectedMapId = map.id;
         this.mapManager.loadMap(map.id);
         this.updatePresence();
       };
-
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-map-inspect')) return;
-        selectMap();
-      });
-
-      const inspectBtn = card.querySelector('.btn-map-inspect');
-      inspectBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectMap();
-        this.inspectArenaMode();
-      });
-
-      const selectBtn = card.querySelector('.btn-map-select');
-      selectBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectMap();
-      });
-
-      container.appendChild(card);
-    });
+      card.firstChild.addEventListener('click', pick);
+      card.lastChild.addEventListener('click', () => { pick(); this.inspectArenaMode(); });
+      container.append(card);
+    }
   }
 
   setupSettingsListeners() {
@@ -1237,6 +1220,18 @@ class AimGameApp {
       showRecoil(b.dataset.recoil);
     }));
     showRecoil(settingsManager.get('recoilStyle') || 'cs2');
+    // Back to standard: every control goes back to what index.html says and reports it as if you had moved it
+    document.querySelectorAll('[data-reset-page]').forEach(b => b.addEventListener('click', () => {
+      soundManager.playUIClick();
+      const page = b.closest('.set-page');
+      for (const el of page.querySelectorAll('input, select')) {
+        if (el.type === 'checkbox') el.checked = el.defaultChecked;
+        else if (el.tagName === 'SELECT') el.value = ([...el.options].find(o => o.defaultSelected) || el.options[0]).value;
+        else el.value = el.defaultValue;
+        for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+      }
+      page.querySelector('[data-recoil="cs2"], #btn-target-color-reset')?.click();
+    }));
     onLanguage(() => showRecoil(settingsManager.get('recoilStyle') || 'cs2'));
     const recoilScale = document.getElementById('setting-recoil-scale');
     const showScale = (v) => { document.getElementById('val-recoil-scale').textContent = `${Math.round(v * 100)}%`; };
@@ -1251,7 +1246,7 @@ class AimGameApp {
       const val = parseInt(e.target.value);
       document.getElementById('val-fov').textContent = `${val}°`;
       settingsManager.set('fov', val);
-      this.camera.fov = val;
+      this.camera.fov = this.weaponController.fov = val;
       this.camera.updateProjectionMatrix();
     });
 
@@ -1552,6 +1547,7 @@ class AimGameApp {
     if (this.isCountingDown) return;
     soundManager.ensureContext();
     this.isCountingDown = true;
+    this.lostMouse = false;
     this.setMenuMode(false);
     // Fully stop any previous run (restart from pause / play again)
     this.isPlaying = false;
@@ -1616,6 +1612,13 @@ class AimGameApp {
     onLanguage(() => this.renderTasks());
     this.renderProfile();
     this.renderTasks();
+    this.renderHome();
+    onLanguage(() => { this.renderHome(); this.nextHomeMap(); });
+    onWallet(() => this.renderHome());
+    this.nextHomeMap();
+    setInterval(() => this.nextHomeMap(), 6000);
+    document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => document.querySelector(`.nav-btn[data-tab="${b.dataset.go}"]`).click()));
+    if (!this.uiOverlay.classList.contains('settings-only')) setTimeout(() => { if (!this.isPlaying) this.takeWeaponPictures(); }, 1200);
     this.updatePresence();
   }
 
@@ -1651,10 +1654,53 @@ class AimGameApp {
       return card(a, a.goals[i], a.pay[i], s.best[a.id] || 0, n === a.goals.length, '★'.repeat(n) + '☆'.repeat(a.goals.length - n));
     }).join('');
     document.getElementById('tasks-count').textContent = `${got} / ${all}`;
+    document.getElementById('home-tasks').innerHTML = list.map(d => {
+      const done = s.got.includes(d.id), n = done ? d.goals[0] : Math.min(d.goals[0], s.today[d.id] || 0);
+      return `<p class="${done ? 'done' : ''}"><span>${t(d.text, d.goals[0].toLocaleString('de-DE'), t(d.drill || ''))}</span><b>${done ? '✓' : `+${coins(d.pay[0])}`}</b><i><u style="width:${n / d.goals[0] * 100}%"></u></i></p>`;
+    }).join('');
+  }
+
+  // Start page: what you carry, your coins, and the maps one after another
+  renderHome() {
+    const w = wallet(), level = levelOf(w.xp), from = xpFor(level), badge = document.getElementById('head-level');
+    document.getElementById('head-coins').textContent = coins(w.coins);
+    badge.innerHTML = `${t('Level {0}', level)}<i><u style="width:${(w.xp - from) / (xpFor(level + 1) - from) * 100}%"></u></i>`;
+    badge.title = t('{0} more until level {1}. Everything you earn by playing counts', coins(xpFor(level + 1) - w.xp), level + 1);
+    this.renderGift();
+    document.getElementById('home-guns').innerHTML = Object.values(this.loadout).map(id => `<figure data-weapon="${id}"><img class="weapon-pic" alt="" ${weaponImages[id] ? `src="${weaponImages[id]}"` : ''} /><figcaption>${KNIVES[id] ? t(KNIVES[id].name) : weaponDef(id).name}</figcaption></figure>`).join('');
+  }
+
+  // A present for every day you come back, better with every day in a row
+  renderGift() {
+    const box = document.getElementById('home-gift'), day = this.giftDay = new Date().toLocaleDateString('sv'), saved = settingsManager.get('gift'), gift = giftOf(saved, day);
+    const row = gift ? gift.row : saved?.row || 1, at = Math.min(row, GIFTS.length);
+    box.classList.toggle('taken', !gift);
+    box.innerHTML = `<h2>${t('Gift of the day')}</h2><ol>${GIFTS.map((n, i) => `<li class="${i + 1 < at || (!gift && i + 1 === at) ? 'got' : i + 1 === at ? 'now' : ''}"><small>${i + 1}</small>${n >= 1000 ? `${n / 1000}K` : n}</li>`).join('')}</ol>`
+      + (gift ? `<button type="button" class="btn-primary-action">${t('Take {0} coins', coins(gift.coins))}</button>` : `<p>${t('Tomorrow: {0} coins', coins(GIFTS[Math.min(row, GIFTS.length - 1)]))}</p>`);
+    box.querySelector('button')?.addEventListener('click', () => {
+      if (!giftOf(settingsManager.get('gift'), day)) return;
+      settingsManager.set('gift', { day, row: gift.row });
+      soundManager.playCasino('big', 0.8);
+      earn(gift.coins, false);
+      this.renderProfile();
+    });
+  }
+
+  nextHomeMap() {
+    if (this.giftDay !== new Date().toLocaleDateString('sv')) this.renderGift(); // past midnight
+    const card = document.getElementById('home-map');
+    if (!card.offsetParent || this.uiOverlay.classList.contains('hidden')) return;
+    const list = Object.values(MAPS);
+    this.homeMap = ((this.homeMap ?? Math.floor(Math.random() * list.length)) + 1) % list.length;
+    const m = list[this.homeMap];
+    card.style.backgroundImage = `url(${mapPicture[m.id]})`;
+    card.querySelector('b').textContent = t(m.name);
+    card.querySelector('span').textContent = t(m.desc);
   }
 
   renderProfile() {
     document.getElementById('pf-coins').textContent = coins(wallet().coins);
+    document.getElementById('pf-level').textContent = levelOf(wallet().xp);
     const fmt = (sec) => {
       const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
       return h ? t('{0}h {1}m', h, m) : t('{0}m', m);
@@ -1694,7 +1740,7 @@ class AimGameApp {
   startGameplay() {
     this.isPlaying = true;
     this.isPaused = false;
-    this.lockPointer();
+    if (!this.lostMouse) this.lockPointer();
 
     const modeDef = MODES_CONFIG[this.selectedModeId];
     this.timeLeft = modeDef.duration;
@@ -1704,6 +1750,7 @@ class AimGameApp {
     this.targetManager.populateTargets();
     this.updateStatsHUD(true);
     this.updatePresence('playing');
+    if (this.lostMouse) this.pauseGame();
     // The timer itself runs in animate(): frame-accurate and frozen while paused
   }
 
@@ -1730,6 +1777,7 @@ class AimGameApp {
   }
 
   resumeGame() {
+    if (!this.online && this.isPaused) for (const x of this.targetManager.targets) x.spawnTime += performance.now() - this.pausedAt; // the break is not reaction time
     this.isPaused = false;
     this.choosing = false;
     document.getElementById('choose-weapons').classList.add('hidden');
@@ -1761,9 +1809,9 @@ class AimGameApp {
     const tracking = !!mode.isContinuousTracking, on = parseFloat(stats.trackingTimeOn) || 0, base = Math.floor(Math.min(150, tracking ? on * 3 : stats.hits));
     const { state, won } = finishRun(settingsManager.get('tasks'), { mode: mode.id, tracking, on, hits: tracking ? 0 : stats.hits, acc: parseFloat(stats.accuracy) || 0, streak: tracking ? 0 : stats.maxStreak }, this.stats, new Date().toLocaleDateString('sv'));
     settingsManager.set('tasks', state);
-    earn(won.reduce((sum, w) => sum + w.coins, base));
+    const up = earn(won.reduce((sum, w) => sum + w.coins, base));
     this.renderTasks();
-    document.getElementById('summary-coins').innerHTML = [[t('This run'), base], ...won.map(w => [t(w.text, w.goal?.toLocaleString('de-DE'), t(w.drill || '')), w.coins, 1])]
+    document.getElementById('summary-coins').innerHTML = [[t('This run'), base], ...(up ? [[t('Level {0} reached', levelOf(wallet().xp)), up, 1]] : []), ...won.map(w => [t(w.text, w.goal?.toLocaleString('de-DE'), t(w.drill || '')), w.coins, 1])]
       .map(([text, n, task]) => `<p${task ? ' class="task-won"' : ''}><span>${text}</span><b>+${coins(n)}</b></p>`).join('');
     this.renderProfile();
     this.updatePresence('results', stats.score.toLocaleString());
@@ -1862,6 +1910,7 @@ class AimGameApp {
     this.weaponController.disabled = false;
     this.weaponController.fairRecoil = false;
     this.weaponController.moveSpread = 0;
+    Object.assign(this.weaponController.move, { speed: 0, side: 0, vy: 0, ground: true });
     this.weaponController.resetRecoil();
     this.online = null;
     this.weaponController.refill();
@@ -1957,10 +2006,35 @@ class AimGameApp {
     // While playing, ask for the next frame at once and hold it until it is due: after an idle
     // gap Chromium often delivers a frame ~18 ms late. Costs CPU, so menus and low caps sleep.
     if (this.isPlaying && !this.isPaused && interval < 9) {
-      return requestAnimationFrame(() => { while (performance.now() < this.frameDue); this.animate(); });
+      return this.afterMessages(() => { while (performance.now() < this.frameDue); this.animate(); });
     }
     if (wait > 1) setTimeout(() => requestAnimationFrame(this.animate), wait - 1);
-    else requestAnimationFrame(this.animate);
+    else this.afterMessages(this.animate);
+  }
+
+  // Asks for the next frame; every 15 ms only after all that is waiting had its turn. While a mouse
+  // button is held Chromium puts frames before all else: with a frame always asked for, the packets
+  // of the friends were not read for 2 seconds and everybody froze as long as you kept shooting.
+  afterMessages(frame) {
+    const now = performance.now();
+    if (now - (this.turnAt || 0) < 15) return requestAnimationFrame(frame);
+    this.turnAt = now;
+    if (!this.turn) {
+      this.turn = new MessageChannel();
+      this.turn.port1.onmessage = () => requestAnimationFrame(this.nextFrame);
+    }
+    this.nextFrame = frame;
+    this.turn.port2.postMessage(0);
+  }
+
+  // An invisible dot that moves while a button is held: otherwise the frame after such a turn is often 20 ms late
+  stayAwake(on) {
+    if (!this.awake) {
+      const dot = document.body.appendChild(document.createElement('i'));
+      dot.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none;will-change:transform';
+      this.awake = dot.animate([{ transform: 'none' }, { transform: 'translateX(1px)' }], { duration: 1000, iterations: Infinity });
+    }
+    if (on) this.awake.play(); else this.awake.pause();
   }
 
   animate() {

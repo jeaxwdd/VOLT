@@ -116,11 +116,49 @@ function hand(p) {
 // Every channel is a list of [second, value]. Degrees and centimetres, added to how the knife is held:
 // x y z = turn of the whole arm, px py pz = its place; kx ky kz = the knife alone in the hand (kx = head over heels,
 // ky = like a propeller, kz = around its own length), kh = thrown up; fa fb = folding parts. Sounds: cue.
+// Wind-up, a fast cut right through the middle of the screen, follow-through, and a slow way back
+const cut = (time, k) => ({ time, ...k });
 const SWEEP = {
-  slashA: { time: 0.42, y: [[0, 0], [0.05, -38], [0.17, 62], [0.42, 0]], z: [[0, 0], [0.05, -30], [0.17, -78], [0.42, 0]], x: [[0, 0], [0.06, 14], [0.17, -14], [0.42, 0]], px: [[0, 0], [0.05, 7], [0.17, -17], [0.42, 0]], py: [[0, 0], [0.06, 5], [0.17, 1], [0.42, 0]], pz: [[0, 0], [0.12, -9], [0.42, 0]] },
-  slashB: { time: 0.42, y: [[0, 0], [0.06, 52], [0.18, -34], [0.42, 0]], z: [[0, 0], [0.06, 58], [0.18, 82], [0.42, 0]], x: [[0, 0], [0.06, 6], [0.18, -10], [0.42, 0]], px: [[0, 0], [0.06, -15], [0.18, 8], [0.42, 0]], py: [[0, 0], [0.06, 3], [0.18, 3], [0.42, 0]], pz: [[0, 0], [0.13, -9], [0.42, 0]] },
-  stab: { time: 0.85, y: [[0, 0], [0.12, -14], [0.24, -40], [0.42, -38], [0.85, 0]], x: [[0, 0], [0.12, 22], [0.24, -22], [0.42, -20], [0.85, 0]], z: [[0, 0], [0.24, 30], [0.85, 0]], px: [[0, 0], [0.12, 3], [0.24, -11], [0.42, -10], [0.85, 0]], py: [[0, 0], [0.12, 4], [0.24, 5], [0.42, 4], [0.85, 0]], pz: [[0, 0], [0.12, 9], [0.24, -22], [0.42, -19], [0.85, 0]] }
+  slashA: cut(0.5, { y: [[0, 0], [0.06, -44], [0.1, -20], [0.16, 62], [0.22, 74], [0.5, 0]], z: [[0, 0], [0.06, -24], [0.16, -82], [0.24, -88], [0.5, 0]], x: [[0, 0], [0.06, 20], [0.16, -12], [0.24, -20], [0.5, 0]], px: [[0, 0], [0.06, 9], [0.16, -17], [0.24, -21], [0.5, 0]], py: [[0, 0], [0.06, 7], [0.16, 0], [0.24, -4], [0.5, 0]], pz: [[0, 0], [0.05, 3], [0.13, -11], [0.24, -6], [0.5, 0]], kz: [[0, 0], [0.06, 12], [0.16, -14], [0.5, 0]] }),
+  slashB: cut(0.5, { y: [[0, 0], [0.07, 58], [0.11, 40], [0.17, -36], [0.24, -46], [0.5, 0]], z: [[0, 0], [0.07, 56], [0.17, 84], [0.25, 90], [0.5, 0]], x: [[0, 0], [0.07, -6], [0.17, 4], [0.25, 14], [0.5, 0]], px: [[0, 0], [0.07, -17], [0.17, 8], [0.25, 12], [0.5, 0]], py: [[0, 0], [0.07, -2], [0.17, 4], [0.25, 7], [0.5, 0]], pz: [[0, 0], [0.06, 2], [0.14, -11], [0.25, -6], [0.5, 0]], kz: [[0, 0], [0.07, -12], [0.17, 14], [0.5, 0]] }),
+  stab: cut(0.95, { y: [[0, 0], [0.16, -10], [0.25, -44], [0.36, -42], [0.95, 0]], x: [[0, 0], [0.16, 30], [0.25, -22], [0.29, -26], [0.36, -20], [0.6, 6], [0.95, 0]], z: [[0, 0], [0.16, -14], [0.25, 32], [0.4, 40], [0.95, 0]], px: [[0, 0], [0.16, 5], [0.25, -12], [0.36, -11], [0.95, 0]], py: [[0, 0], [0.16, 7], [0.25, 5], [0.36, 3], [0.6, -2], [0.95, 0]], pz: [[0, 0], [0.16, 12], [0.24, -25], [0.29, -26], [0.36, -21], [0.95, 0]], kz: [[0, 0], [0.24, 0], [0.42, 55], [0.95, 0]] })
 };
+// From above, right through the middle
+SWEEP.slashC = cut(0.56, { x: [[0, 0], [0.1, 58], [0.13, 52], [0.2, -30], [0.27, -42], [0.56, 0]], y: [[0, 0], [0.1, -34], [0.2, -30], [0.27, -22], [0.56, 0]], z: [[0, 0], [0.1, -8], [0.2, 14], [0.27, 18], [0.56, 0]], px: [[0, 0], [0.1, -2], [0.2, -10], [0.56, 0]], py: [[0, 0], [0.1, 13], [0.2, -4], [0.27, -9], [0.56, 0]], pz: [[0, 0], [0.09, 5], [0.18, -14], [0.27, -9], [0.56, 0]] });
+// A quick thrust with the point
+const JAB = cut(0.42, { y: [[0, 0], [0.06, -20], [0.12, -46], [0.18, -44], [0.42, 0]], x: [[0, 0], [0.06, 12], [0.12, -17], [0.18, -18], [0.42, 0]], z: [[0, 0], [0.06, -20], [0.12, 14], [0.18, 20], [0.42, 0]], px: [[0, 0], [0.06, 3], [0.12, -11], [0.18, -11], [0.42, 0]], py: [[0, 0], [0.06, 3], [0.12, 4], [0.18, 3], [0.42, 0]], pz: [[0, 0], [0.06, 9], [0.12, -23], [0.17, -22], [0.42, 0]] });
+// Bigger or smaller, slower or faster, and something of its own on top
+const vary = (clip, { size = 1, slow = 1, ...more } = {}) => ({ time: clip.time * slow, ...Object.fromEntries(Object.entries(clip).filter(([k]) => k !== 'time').map(([k, keys]) => [k, keys.map(([t, v]) => [t * slow, v * size])])), ...more });
+// Every knife cuts in its own way: three cuts that follow each other, and the stab
+const STYLE = {
+  combat: { slashB: vary(JAB, { kz: [[0.05, 0], [0.14, 30], [0.42, 0]] }) },
+  bayonet: { slashA: JAB, slashB: vary(SWEEP.slashA, { size: 0.9 }), slashC: vary(JAB, { slow: 1.15, kz: [[0.05, 0], [0.2, 90], [0.48, 0]] }) },
+  // the claw tears, then runs once around the finger
+  karambit: {
+    slashA: vary(SWEEP.slashA, { slow: 1.1, kx: [[0.24, 0], [0.54, -360]] }), slashB: vary(SWEEP.slashB, { slow: 1.1, kx: [[0.24, 0], [0.54, 360]] }),
+    slashC: cut(0.6, { x: [[0, 0], [0.09, -46], [0.18, 40], [0.26, 58], [0.6, 0]], y: [[0, 0], [0.09, -8], [0.18, -34], [0.26, -30], [0.6, 0]], z: [[0, 0], [0.09, 20], [0.26, -26], [0.6, 0]], px: [[0, 0], [0.09, -4], [0.2, -12], [0.6, 0]], py: [[0, 0], [0.09, -9], [0.18, 6], [0.26, 11], [0.6, 0]], pz: [[0, 0], [0.09, 4], [0.17, -13], [0.6, 0]], kx: [[0.27, 0], [0.58, -360]] })
+  },
+  // folds and opens again on the way back
+  butterfly: {
+    slashA: vary(SWEEP.slashA, { slow: 1.16, fb: [[0.22, 0], [0.34, -190], [0.54, 0]] }), slashB: vary(SWEEP.slashB, { slow: 1.16, fa: [[0.24, 0], [0.38, 180], [0.55, 0]], fb: [[0.24, 0], [0.4, 180], [0.56, 0]] }),
+    slashC: vary(SWEEP.slashC, { slow: 1.06, fb: [[0.26, 0], [0.42, -360], [0.43, -360]], kz: [[0.24, 0], [0.56, 360]] })
+  },
+  tanto: { slashA: vary(SWEEP.slashA, { size: 1.14 }), slashC: vary(SWEEP.slashC, { size: 1.12 }) },
+  kukri: { slashA: vary(SWEEP.slashC, { slow: 1.08, size: 1.1 }), slashB: vary(SWEEP.slashB, { slow: 1.1, size: 1.1 }), slashC: vary(SWEEP.slashA, { slow: 1.12, size: 1.16 }) },
+  stiletto: { slashA: JAB, slashB: vary(JAB, { slow: 0.95, px: [[0, 0], [0.06, -14], [0.12, -8], [0.18, -8], [0.4, 0]] }), slashC: vary(SWEEP.slashA, { slow: 0.94 }) }
+};
+// Something to do for the fingers when nothing happens
+const IDLE = {
+  combat: { time: 1.3, kz: [[0.1, 0], [0.55, 180], [0.75, 180], [1.2, 360]], py: [[0, 0], [0.5, 2], [1.3, 0]] },
+  bayonet: { time: 1.4, kx: [[0.35, 0], [0.8, -360]], kh: [[0.33, 0], [0.57, 8], [0.8, 0]], py: [[0, 0], [0.3, -1.4], [0.42, 1.5], [0.8, 1], [0.88, -1], [1.4, 0]] },
+  karambit: { time: 1.7, kx: [[0.15, 0], [1.35, -1080]], py: [[0, 0], [0.3, 5], [1.3, 5], [1.7, 0]], x: [[0, 0], [0.3, 8], [1.3, 8], [1.7, 0]] },
+  butterfly: { time: 1.7, fb: [[0.1, 0], [0.4, -190], [0.7, -360], [1, -170], [1.4, 0]], fa: [[0.4, 0], [0.7, 180], [1, 180], [1.4, 0]], x: [[0, 0], [0.4, 9], [0.8, 0], [1.1, 9], [1.7, 0]], py: [[0, 0], [0.3, 4], [1.3, 4], [1.7, 0]] },
+  tanto: { time: 1.6, kz: [[0.1, 0], [0.6, 60], [1, 60], [1.5, 0]], y: [[0, 0], [0.6, -14], [1, -14], [1.6, 0]], x: [[0, 0], [0.6, 10], [1.6, 0]] },
+  kukri: { time: 1.5, kx: [[0.35, 0], [0.95, -360]], kh: [[0.33, 0], [0.64, 12], [0.95, 0]], py: [[0, 0], [0.3, -2], [0.42, 2], [0.95, 1], [1.05, -1.6], [1.5, 0]] },
+  stiletto: { time: 1.5, fa: [[0.15, 0], [0.45, 180], [1, 180], [1.07, -8], [1.14, 0]], x: [[0, 0], [0.4, 6], [1.02, 8], [1.08, 1], [1.5, 0]] }
+};
+// Where the blade starts and ends: the light it leaves in the air runs along here
+const EDGE = { combat: [0.08, 0.247, 0.002], bayonet: [0.1, 0.275, 0], karambit: [0.06, 0.176, -0.066], butterfly: [0.03, 0.16, 0], tanto: [0.09, 0.262, 0.024], kukri: [0.1, 0.262, -0.037], stiletto: [0.03, 0.15, 0] };
 const RISE = { x: [[0, -58], [0.34, 5], [0.48, 0]], py: [[0, -20], [0.32, 0.8], [0.48, 0]], y: [[0, -20], [0.38, 0]] };
 const DRAW = {
   combat: { time: 0.5, ...RISE, cue: [[0.04, 'draw']] },
@@ -149,14 +187,23 @@ const INSPECT = {
 };
 const CHANNELS = ['x', 'y', 'z', 'px', 'py', 'pz', 'kx', 'ky', 'kz', 'kh', 'fa', 'fb'], TURNS = new Set(['x', 'y', 'z', 'kx', 'ky', 'kz', 'fa', 'fb']);
 
-// Value of a channel at a time; soft start and end between two marks
+// Value of a channel at a time: one flowing curve through all marks. It slows down only where the
+// movement turns around or rests, and never swings past a mark
 export function valueAt(keys, t) {
   if (!keys) return 0;
   if (t <= keys[0][0]) return keys[0][1];
   for (let i = 1; i < keys.length; i++) {
     if (t > keys[i][0]) continue;
-    const [t0, a] = keys[i - 1], [t1, b] = keys[i], k = (t - t0) / (t1 - t0);
-    return a + (b - a) * (Math.abs(b - a) > 300 ? k * (1.35 - 0.35 * k) : k * k * (3 - 2 * k)); // spins start at full speed
+    const [t0, a] = keys[i - 1], [t1, b] = keys[i], len = t1 - t0, k = (t - t0) / len, slope = (b - a) / len;
+    if (Math.abs(b - a) > 300) return a + (b - a) * k * (1.35 - 0.35 * k); // spins start at full speed
+    const pass = (j) => { // speed at a mark in between
+      const p = keys[j - 1], q = keys[j], r = keys[j + 1];
+      if (!p || !r) return 0;
+      const u = (q[1] - p[1]) / (q[0] - p[0]), v = (r[1] - q[1]) / (r[0] - q[0]);
+      return u * v > 0 ? 2 * u * v / (u + v) : 0;
+    };
+    const k2 = k * k, k3 = k2 * k;
+    return a * (2 * k3 - 3 * k2 + 1) + b * (3 * k2 - 2 * k3) + len * (pass(i - 1) * (k3 - 2 * k2 + k) + pass(i) * (k3 - k2));
   }
   return keys.at(-1)[1];
 }
@@ -171,7 +218,21 @@ export const KNIVES = {
   kukri: { name: 'Kukri', grip: 0x6b3d1f, metal: 0.05, hold: [28, 48, -24] },
   stiletto: { name: 'Switchblade', grip: 0x7a1220, metal: 0.25, hold: [24, 48, -22] }
 };
-for (const id in KNIVES) Object.assign(KNIVES[id], { draw: DRAW[id], inspect: INSPECT[id], ...SWEEP });
+for (const id in KNIVES) Object.assign(KNIVES[id], { draw: DRAW[id], inspect: INSPECT[id], idle: IDLE[id], edge: EDGE[id], ...SWEEP, ...STYLE[id] });
+
+// The light a fast blade draws in the air: a ribbon behind the real way of its edge, see KnifeHand.trail
+const POINTS = 22;
+function ribbon() {
+  const g = new THREE.BufferGeometry(), index = [];
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(POINTS * 9), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(POINTS * 9), 3));
+  for (let i = 0; i < POINTS - 1; i++) for (let j = 0; j < 2; j++) { const p = i * 3 + j; index.push(p, p + 1, p + 4, p, p + 4, p + 3); }
+  g.setIndex(index);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.name = 'swoosh';
+  m.frustumCulled = false; // always drawn, so its shader is ready before the first cut
+  return m;
+}
 
 export function createKnifeMesh(id, Parts, mat, worn) {
   const def = KNIVES[id], root = new THREE.Group(), arm = new THREE.Group(), knife = new THREE.Group(), fist = new THREE.Group(), body = new THREE.Group(), a = new THREE.Group(), b = new THREE.Group();
@@ -189,9 +250,11 @@ export function createKnifeMesh(id, Parts, mat, worn) {
   for (const g of [body, a, b]) g.position.z += pivot; // turns around the middle of the handle, or around the ring
   knife.position.z = -pivot;
   arm.add(knife, fist);
+  const swoosh = ribbon();
+  root.add(swoosh);
   arm.rotation.order = 'YXZ';
   root.add(arm);
-  root.userData.knife = { id, arm, knife, a, b, pivot };
+  root.userData.knife = { id, arm, knife, a, b, pivot, swoosh };
   return root;
 }
 
@@ -210,24 +273,53 @@ export class KnifeHand {
     this.clip = this.def[name];
     this.t = 0;
     this.said = 0;
-    this.blend = name === 'draw' ? 0 : name === 'inspect' ? 0.2 : 0.045;
+    this.quiet = 0;
+    this.blend = name === 'draw' ? 0 : name === 'inspect' || name === 'idle' ? 0.2 : 0.045;
   }
   get inspecting() { return this.name === 'inspect' && !!this.clip; }
 
+  // It met something: stuck for a blink in a body, thrown back by a wall
+  hit(wall) { this.stuck = wall ? 0.03 : 0.07; this.jolt = wall ? 1 : 0.35; }
+
+  // The edge now and in the last tenth of a second
+  trail(delta) {
+    const list = this.way ??= [], cut = this.clip && (this.name.startsWith('slash') || this.name === 'stab') && this.t > 0.05 && this.t < 0.3, [f0, f1, y] = this.def.edge;
+    for (const p of list) p.age += delta;
+    while (list.length && list[0].age > 0.11) list.shift();
+    if (cut && (!list.length || list.at(-1).age > 0.004)) {
+      this.arm.updateMatrix(); this.knife.updateMatrix();
+      const at = (f, h) => new THREE.Vector3(0, h, -f + this.pivot).applyMatrix4(this.knife.matrix).applyMatrix4(this.arm.matrix);
+      list.push({ age: 0, a: at(f0, 0), b: at(f0 + (f1 - f0) * 0.72, y * 0.5), c: at(f1, y) });
+    }
+    if (!list.length && this.clear) return;
+    this.clear = !list.length;
+    const g = this.swoosh.geometry, pos = g.attributes.position, col = g.attributes.color;
+    for (let i = 0; i < POINTS; i++) {
+      const p = list[Math.min(list.length - 1, Math.round(i / (POINTS - 1) * (list.length - 1)))];
+      const l = p && list.length > 2 ? Math.max(0, 1 - p.age / 0.11) ** 1.8 * 0.34 : 0;
+      [p?.a, p?.b, p?.c].forEach((v, k) => { pos.setXYZ(i * 3 + k, v?.x || 0, v?.y || 0, v?.z || 0); const s = l * [0, 0.45, 1][k]; col.setXYZ(i * 3 + k, s, s, s * 1.08); });
+    }
+    pos.needsUpdate = col.needsUpdate = true;
+  }
+
   update(delta) {
-    this.t += delta;
+    if (this.stuck > 0) { this.stuck -= delta; this.t += delta * 0.12; } else this.t += delta;
+    this.jolt = (this.jolt || 0) * Math.exp(-delta * 13);
+    this.quiet = this.clip || this.busy ? 0 : (this.quiet || 0) + delta;
+    if (this.quiet > (this.next ??= 7)) { this.next = 8 + Math.random() * 7; this.play('idle'); }
     this.breath = (this.breath || 0) + delta;
     const c = this.clip, k = c && this.blend ? Math.min(1, this.t / this.blend) : 1, n = this.now;
     for (const ch of CHANNELS) { const v = c ? valueAt(c[ch], this.t) : 0; n[ch] = v * k + (k < 1 ? this.from[ch] * (1 - k) : 0); }
     if (c?.cue) while (this.said < c.cue.length && this.t >= c.cue[this.said][0]) this.sound?.(c.cue[this.said++][1]);
     if (c && this.t >= c.time) this.clip = null;
     const [hx, hy, hz] = this.def.hold, calm = Math.sin(this.breath * 1.7);
-    this.arm.rotation.set((hx + n.x + calm * 0.6) * D, (hy + n.y) * D, (hz + n.z) * D);
-    this.arm.position.set(n.px / 100, (n.py + calm * 0.12) / 100, n.pz / 100);
+    this.arm.rotation.set((hx + n.x + calm * 0.6 + this.jolt * 16) * D, (hy + n.y) * D, (hz + n.z) * D);
+    this.arm.position.set(n.px / 100, (n.py + calm * 0.12) / 100, (n.pz + this.jolt * 5) / 100);
     this.knife.rotation.set(n.kx * D, n.ky * D, n.kz * D);
     this.knife.position.y = n.kh / 100;
     this.a.rotation.x = n.fa * D;
     this.b.rotation.x = n.fb * D;
+    this.trail(delta);
   }
 }
 

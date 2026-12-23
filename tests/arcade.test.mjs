@@ -39,7 +39,7 @@ const r = new Room({}), seen = [];
 let now = 1e6;
 r.now = () => now;
 const sock = () => ({ readyState: 1, bufferedAmount: 0, close() {}, terminate() {}, send: (s) => { const m = JSON.parse(s); if (m.t === 'arc') seen.push(m); } });
-const people = ['A', 'B', 'C', 'D'].map(name => r.join(sock(), { v: PROTOCOL, name, wallet: { coins: 0, own: [], wear: {} } })), [a, b] = people;
+const people = ['A', 'B', 'C', 'D'].map(name => r.join(sock(), { v: PROTOCOL, name, wallet: { coins: 0, xp: 1e8, own: [], wear: {} } })), [a, b] = people;
 const wait = (ms) => { for (let t = 0; t < ms; t += 50) { now += 50; for (const p of people) { p.seen = now; p.lag = false; } r.tick(); } };
 const go = (p, x, z) => { now += 20; r.message(p, { t: 's', c: now - 5e5, l: p.life, p: [x, 0, z, 0, 0] }); };
 const arc = (p, m) => r.message(p, { t: 'arc', ...m }), G = r.arcade;

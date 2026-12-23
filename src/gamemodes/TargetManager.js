@@ -426,7 +426,7 @@ export class TargetManager {
 
           // Slight organic curve oscillation
           if (this.currentModeDef.isTracking) {
-            t.group.position.y += Math.sin(now * 0.003) * 0.015;
+            t.group.position.y += Math.sin(now * 0.003) * 0.9 * delta;
           }
         }
       }

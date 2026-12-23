@@ -61,7 +61,7 @@ The game opens on the **Free Room**: one big hall where everybody does what they
 
 | Where | What |
 |---|---|
-| **Left and right** | A whole parkour course behind the glass on each side. Choose one of 18 courses and **Easy, Medium or Hard** on the board next to the door, then walk through. While somebody runs, the sign above the window shows them live. |
+| **Left and right** | A whole parkour course behind the glass on each side. Choose one of 21 courses and **Easy, Medium or Hard** on the board next to the door, then walk through. While somebody runs, the sign above the window shows them live. |
 | **Front** | Four aim ranges behind glass, each with six drills and three difficulties. 45 seconds a round. |
 | **Back** | The stage. Only the host can choose a mode and map there and start a match for everybody (or let everybody vote). |
 | **Beside the stage** | The red carpet leads into the **casino**, the neon gate into the **game room**. |
@@ -87,9 +87,9 @@ Everybody sees every throw, the room keeps the records, and there are a few coin
 
 **Play money only.** Coins are earned by playing (kills, matches, courses, aim rounds, drills). They cannot be bought and are worth nothing outside the game.
 
-- **Tables and machines:** roulette, blackjack (pays 3 to 2, no splitting), baccarat, dice, heads or tails against another player, six slot machines, crash, horse racing, a lucky wheel, plinko and mines. Everybody sees the same wheel, cards and horses.
+- **Tables and machines:** roulette, blackjack (pays 3 to 2, no splitting), baccarat, dice, heads or tails against another player, six slot machines, crash, horse racing, a lucky wheel, plinko, mines and video poker. Everybody sees the same wheel, cards and horses.
 - **Fair odds:** the host's PC draws every result after the bets are closed. Bets give back 95 to 99 % over time, and four slot spins in ten pay something.
-- **Shop and cases:** 160 things to wear: hats, masks and glasses, clothes, capes and wings, weapon and knife skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
+- **Shop and cases:** 257 things: 16 characters (bear, zombie, dragon ...), pets that walk behind you, dances, kill effects, hats, masks and glasses, clothes, capes and wings, weapon and knife skins, gloves and bullet trails. Try everything on first. In team fights clothes and wings are hidden, so teams stay easy to tell apart.
 - **Everybody starts with 5000 coins.**
 - **Broke?** The cashier gives you 300 coins when you have less than 100.
 
@@ -115,11 +115,12 @@ player continues where the others last saw them.
 |---|---|
 | **Versus** | 1v1, 1v2, 1v3, 1v4, 2v2, 2v3, 2v4, 3v3, 3v4 or 4v4 in rounds, first to 5. Bots fill empty places, everyone else watches, winners stay. |
 | **Team vs Bots** | Everyone together against the bots, first to 40. |
+| **Zombies** | Everyone together, or alone: ten waves, each bigger and faster. Whoever is caught is back after the wave. |
 | **Free for All** / **Team Fight** | First to 20 kills / first team to 30. |
-| **Gun Game** | Every kill gives you the next gun, nine in total. |
+| **Gun Game** | Every kill gives you the next gun, eleven in total. |
 | **Snipers Only** | AWP only, first to 15. |
 | **Hold the Zone** | Stand alone in the zone to score, first to 60. |
-| **Parkour Race** | Eighteen courses (135 to 243 jumps, three difficulties) with checkpoints, jump pads and room records. Up to 30 minutes. Can be played alone. |
+| **Parkour Race** | 21 courses in three difficulties, two of them for surfing, with checkpoints, jump pads and room records. Up to 30 minutes. Can be played alone. |
 | **Parkour Practice** | The same courses without a finish line for the match: restart as often as you like. |
 | **Training Grounds** | Two shared training maps: target walls, moving bots and a jump corner. |
 | **Aim Race** | The same targets for everyone, first hit counts. Can be played alone. |
@@ -135,7 +136,8 @@ if you only want to watch, or **RED** / **BLUE** to choose your team.
 Easy, normal or hard, up to eight in the free-for-all and team modes. They walk with the same movement as players, find their way through
 every map, and aim at where you were a moment ago, so dodging works.
 
-Everyone has 100 health and one body hitbox: there are no headshot kills. In fights recoil cannot be switched off.
+Everyone has 100 health, and it counts where you hit: head, chest, stomach, arms, legs and feet all take different damage. AK-47, Vandal,
+Desert Eagle and AWP kill with one bullet in the head. In fights recoil cannot be switched off.
 
 | | | |
 |---|---|---|
@@ -148,7 +150,7 @@ Everyone has 100 health and one body hitbox: there are no headshot kills. In fig
 
 <img src="docs/menu-weapons.png" alt="Weapon armory" width="100%" />
 
-AK-47 · M4A1-S · Vandal · Phantom · AWP · MP9 · Desert Eagle · USP-S · Glock-18 — each with its own fire rate,
+AK-47 · M4A1-S · Vandal · Phantom · AWP · MP9 · Spectre · Desert Eagle · Sheriff · USP-S · Glock-18 — each with its own fire rate,
 magazine, reload time, recoil and **procedurally synthesized sound** (transient crack + muzzle body + low thump + room
 reverb, with per-shot pitch variation and synced reload foley).
 
@@ -233,6 +235,7 @@ Cross / dot / circle styles, color, length, thickness, gap, center dot and outli
 | **F** | Online: watch the next player |
 | **E** | Free Room: press the button you look at, or join the player you watch |
 | **B** | Free Room: back to the hall |
+| **H** | Dance, everywhere except in a fight |
 | **1 / 2 / 3** | Online, after a match: rematch / next map / back to the room |
 
 Every key can be changed under **Settings → Keys**, and set back one by one or all at once.
@@ -274,6 +277,16 @@ electron/gpu.cjs            asks Windows for the fast graphics card
 ```
 
 ## 📝 What's new
+
+**v3.3**
+- **Zombies:** a new mode for one player or the whole room, on every fighting map. Ten waves, more and faster zombies every time, coins for every wave.
+- **16 characters** to play as, **11 pets** that follow you, **10 dances** (press **H**, you see yourself from outside) and **8 effects** for a kill.
+- **More to wear:** new weapon and knife skins, hats, faces, clothes and things for your back, and a Fun Case.
+- **Levels:** everything you earn by playing counts, and every level pays coins. **A gift every day** on the start page, better for every day in a row.
+- **Where you hit counts:** head, chest, stomach, arms, legs and feet all take different damage.
+- **Surf courses, seven new or rebuilt maps, two new guns** (Sheriff and Spectre), a new Free Room and new menus.
+- **Players who are shot at no longer freeze**, and they fall the right way.
+- **Everybody in a room needs v3.3.**
 
 **v3.1**
 - **Bunny hop and air strafe like in CS**, on the parkour courses and in the Free Room: hold Space, press only A or D in the air and turn the mouse the same way. Good hops take you from 6.6 to 12 m/s, and the screen shows your speed. Fights stay without it, so they remain fair.

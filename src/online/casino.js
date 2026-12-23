@@ -3,15 +3,17 @@
 import * as THREE from 'three';
 import {
   ROUNDS, CHIPS, REDS, POCKETS, FIELDS, HORSES, horseAt, DICE_PAY, SYMBOLS, STRIP, SLOT_PAYS, SLOT_MS, SLOT_Z, PLINKO, PLINKO_STEP, MINES, minesPay, crashAt,
-  rank, suit, handValue, isNatural, baccValue, ITEMS, itemsOf, SLOTS, RARITY, CASES, CASE_MS, HELP, PAY, CZ, TABLES, PILLARS, LOOK, GATE
+  rank, suit, handValue, isNatural, baccValue, bjBest, POKER, pokerHand, BACK_PCT, AUTO_OUT, ITEMS, itemsOf, SLOTS, RARITY, CASES, CASE_MS, HELP, PAY, CZ, TABLES, PILLARS, LOOK, GATE
 } from '../../shared/casino.mjs';
 import { Board, FONT } from './boards.js';
-import { Rig, bake, pools, canvasTexture } from './world.js';
+import { Rig, BODY_MAT, bake, pools, canvasTexture } from './world.js';
+import { Pet, petShape } from './pets.js';
 import { WeaponMeshBuilder } from '../weapons/WeaponMeshBuilder.js';
 import { WEAPON_DEFINITIONS } from '../weapons/WeaponDefinitions.js';
 import { photoStudio } from '../weapons/weaponImages.js';
 import { dressGun } from '../weapons/skins.js';
 import { wallet, coins } from '../core/wallet.js';
+import { keyed } from '../core/keys.js';
 import { soundManager } from '../audio/SoundEngine.js';
 import { t } from '../core/i18n.js';
 
@@ -19,7 +21,7 @@ const GOLD = '#f0c24a', GREEN = '#3ecf7a', REDC = '#e0483f', MUTE = '#a99aa0', G
 const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
 const short = (n) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${+(n / 1e3).toFixed(1)}K` : String(n));
 const sum = (o) => Object.values(o || {}).reduce((s, n) => s + n, 0);
-const bareKnife = () => { const k = WeaponMeshBuilder.createKnife('karambit'), { arm } = k.userData.knife; arm.rotation.set(0, 0, 0); arm.children.pop(); return k; }; // no hand
+const bareKnife = () => { const k = WeaponMeshBuilder.createKnife('karambit'), { arm } = k.userData.knife; arm.rotation.set(0, 0, 0); arm.children.pop(); k.userData.knife.swoosh.removeFromParent(); return k; }; // no hand
 const basic = (o) => new THREE.MeshBasicMaterial(o);
 
 // ---------- cards ----------
@@ -120,6 +122,8 @@ function die() {
   return [geo, basic({ map })];
 }
 
+const pct = (v) => `${Math.round(v * 100)}%`, CHANCE = { under: 15, seven: 6, over: 15, double: 6, two: 1, twelve: 1 };
+
 export class Casino {
   constructor(game) {
     this.game = game;
@@ -127,6 +131,7 @@ export class Casino {
     this.s = {};        // game -> what the room said last
     this.at = {};       // game -> when
     this.chip = 100;
+    this.auto = 0; // leave the rocket at this
     this.tab = 'hat';
     this.page = 0;
     this.queue = [];    // pictures to take
@@ -136,18 +141,21 @@ export class Casino {
     this.stale = new Set(); // screens to draw once somebody comes
     this.art = {};      // item -> picture
     this.painted = {};
-    const root = this.root = new THREE.Group();
+    const root = this.root = new THREE.Group(); root.matrixAutoUpdate = false;
     this.world.scene.add(root);
 
     const { x: X, z0, z1 } = CZ, V = (k) => TABLES[k];
     const board = (...a) => { const b = new Board(root, ...a); b.dark = true; return b; };
     const screen = (k) => board(V(k)[0], 3.85, V(k)[1] + 2.66, 7.6, 3.75, 'n', 110);
+    const behind = (k) => board(V(k)[0], 3.85, V(k)[1] + 2.9, 7.6, 3.75, 's', 90);
     this.b = {
       roulette: screen('roulette'), dice: screen('dice'), duel: screen('duel'), bj: screen('blackjack'), baccarat: screen('baccarat'),
       crash: board(-14.9, 4.3, z1 - 0.12, 12.4, 5.8, 'n', 70), horses: board(-0.6, 4.3, z1 - 0.12, 15.4, 5.8, 'n', 70), wheel: board(11.2, 4.3, z1 - 0.12, 7, 5.8, 'n', 80),
-      plinko: board(-X + 0.12, 4.2, 53, 6.4, 6.2, 'e', 80), case: board(X - 0.12, 3.6, 46.5, 10.4, 4.8, 'w', 80), shop: board(X - 0.12, 3.9, 34, 13.4, 5.6, 'w', 80),
+      plinko: board(-X + 0.12, 4.2, 53, 6.4, 6.2, 'e', 80), case: board(X - 0.12, 3.6, 46.5, 10.4, 4.8, 'w', 80), shop: board(X - 0.12, 4.2, 34, 13.4, 6.2, 'w', 80),
       mines0: board(X - 0.12, 3.6, 56.6, 7.4, 4.8, 'w', 80), mines1: board(X - 0.12, 3.6, 65, 7.4, 4.8, 'w', 80), rich: board(-X + 0.12, 4.2, 63.4, 9, 5, 'e', 60),
-      cashier: board(0, 4.4, z0 + 0.16, 14, 4.4, 's', 60)
+      cashier: board(0, 4.4, z0 + 0.16, 14, 4.4, 's', 60),
+      // on the back of the screens at the tables
+      poker0: behind('dice'), poker1: behind('duel'), stats: behind('roulette'), odds0: behind('blackjack'), odds1: behind('baccarat')
     };
     SLOT_Z.forEach((z, i) => { this.b['slot' + i] = board(-X + 1.08, 1.12, z, 1.72, 0.72, 'e', 190); });
     this.boards = Object.values(this.b);
@@ -213,7 +221,7 @@ export class Casino {
     this.model.label.visible = false;
     this.model.root.visible = true;
     this.gun = WeaponMeshBuilder.createWeaponMesh('ak47', WEAPON_DEFINITIONS.ak47);
-    this.gun.children = this.gun.children.filter(o => !['glove', 'sleeve', 'muzzleFlash'].includes(o.name));
+    this.gun.children = this.gun.children.filter(o => !['glove', 'sleeve', 'off', 'muzzleFlash'].includes(o.name));
     this.gunSpin = add(new THREE.Group(), LOOK.x - 1.9, 1.6, LOOK.z + 0.5);
     this.gun.position.set(0, 0, 0.12); this.gun.scale.setScalar(1.7);
     this.gunSpin.add(this.gun);
@@ -222,9 +230,8 @@ export class Casino {
     this.gunSpin.add(this.knife);
     this.dressModel();
     // almost everything stands still, so its place is worked out once
-    root.updateMatrixWorld(true);
     const moving = new Set([this.model.root, this.gunSpin, W, turn, ...this.dice, this.coin, ...this.reels.flat()]);
-    for (const o of root.children) if (!moving.has(o)) o.matrixAutoUpdate = false;
+    for (const o of root.children) if (!moving.has(o)) { o.updateMatrix(); o.matrixAutoUpdate = false; }
     this.show(false);
   }
 
@@ -253,10 +260,10 @@ export class Casino {
     if (ROUNDS[g] && s.phase === 'play' && old?.phase !== 'play') this[g + 'At'] = now - (ROUNDS[g].play - s.left);
     if (near && ROUNDS[g] && s.phase === 'show' && old?.phase === 'play' && s.bets[this.me] && !s.won[this.me]) soundManager.playCasino('lose', 0.7);
     if (g === 'mines') s.forEach((x, i) => { if (x.phase === 'over' && !x.won && old?.[i].phase === 'play') cue('boom', [CZ.x, i ? 65 : 56.6], 0.6); else if (x.open.length > (old?.[i].open.length || 0)) cue('chip', [CZ.x, i ? 65 : 56.6], 0.8); });
-    this.draw(g === 'slots' ? SLOT_Z.map((_, i) => 'slot' + i) : g === 'mines' ? ['mines0', 'mines1'] : [g]);
+    this.draw(g === 'slots' ? SLOT_Z.map((_, i) => 'slot' + i) : g === 'mines' ? ['mines0', 'mines1'] : g === 'poker' ? ['poker0', 'poker1'] : [g]);
   }
   // My coins, my things or the people changed
-  refresh() { this.dressModel(); this.draw(['shop', 'case', 'rich', 'cashier']); }
+  refresh() { this.dressModel(); this.draw(['shop', 'case', 'rich', 'cashier', 'stats', 'odds0', 'odds1']); }
 
   // Everything that can be pressed ends here. Things only I see stay here, the rest goes to the room
   press(a) {
@@ -264,6 +271,8 @@ export class Casino {
     if (a.page) { this.page = a.page; this.sel = ''; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
     if (a.tab) { this.tab = a.tab; this.page = 0; this.sel = ''; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
     if (a.sel) { this.sel = this.sel === a.sel ? '' : a.sel; soundManager.playUIClick(); this.dressModel(); return this.draw(['shop']); }
+    if (a.auto !== undefined) { this.auto = a.auto; soundManager.playUIClick(); this.game.send({ t: 'cas', g: 'crash', a: 'auto', k: a.auto }); return this.draw(['crash']); }
+    if (a.tip) { this.tip = !this.tip; soundManager.playUIClick(); return this.draw(['bj']); }
     if (a.gift) { Object.assign(this.gift, a.gift); soundManager.playCasino('chip', 0.7); return this.draw(['rich']); }
     const { money, ...m } = a;
     if (m.g === 'send') this.gift = { to: 0, n: 0 };
@@ -278,12 +287,17 @@ export class Casino {
       const b = this.b[n];
       if (!b) continue;
       this.painted[n] = performance.now();
-      const [fn, i] = n.startsWith('slot') ? ['slot', +n[4]] : n.startsWith('mines') ? ['mines', +n[5]] : [n];
+      const [fn, i] = n.startsWith('slot') ? ['slot', +n[4]] : n.startsWith('mines') ? ['mines', +n[5]] : n.startsWith('poker') ? ['poker', +n[5]] : n.startsWith('odds') ? ['odds'] : [n];
       const items = this['draw_' + fn](i);
       b.show(items && { accent: GOLD, k: this.frame, items });
     }
   }
   head(title, status, w, color = '#ffffff') { return [{ text: title, x: 0.25, y: 0.33, w: w * 0.4, size: 0.4, color: GOLD, weight: 700 }, { text: status, x: w * 0.42, y: 0.34, w: w * 0.58 - 0.25, size: 0.3, align: 'right', color }]; }
+  // One line of a list: name left, number right
+  row(x, y, w, h, name, note, color = '#fff', on = false) {
+    const o = { y: y + h / 2 + 0.01, size: h * 0.76 };
+    return [{ key: on, art: (g) => { g.fillStyle = on ? 'rgba(92,224,138,.22)' : 'rgba(255,255,255,.05)'; g.beginPath(); g.roundRect(x, y, w, h, 0.05); g.fill(); } }, { ...o, text: name, x: x + 0.1, w: w * 0.68 }, { ...o, text: note, x: x + w * 0.7, w: w * 0.3 - 0.1, align: 'right', color }];
+  }
   chips(x, y, w, h = 0.5) { const k = (w + 0.07) / CHIPS.length; return CHIPS.map((c, i) => ({ x: x + i * k, y, w: k - 0.07, h, title: short(c), center: true, on: this.chip === c, action: { chip: c } })); }
   // Chips, take back, ready: under every table
   foot(g, y, w, mine, phase = this.s[g].phase) {
@@ -320,7 +334,7 @@ export class Casino {
 
   draw_dice() {
     const s = this.s.dice; if (!s) return null;
-    const W = 7.6, end = s.phase === 'show', [text, color] = this.status('dice', end ? `${s.out[0]} + ${s.out[1]} = ${s.out[0] + s.out[1]}` : ''), b = (k, title, x, y, w, h) => this.spot('dice', k, { title: t(title), sub: '×' + DICE_PAY[k], x, y, w, h, on: end && ROUNDS.dice.pay(k, s.out) > 0 });
+    const W = 7.6, end = s.phase === 'show', [text, color] = this.status('dice', end ? `${s.out[0]} + ${s.out[1]} = ${s.out[0] + s.out[1]}` : ''), b = (k, title, x, y, w, h) => this.spot('dice', k, { title: t(title), sub: `×${DICE_PAY[k]}  ·  ${pct(CHANCE[k] / 36)}`, x, y, w, h, on: end && ROUNDS.dice.pay(k, s.out) > 0 });
     return [...this.head(t('DICE'), text, W, color), b('under', 'UNDER 7', 0.2, 0.72, 2.35, 1.3), b('seven', 'EXACTLY 7', 2.63, 0.72, 2.35, 1.3), b('over', 'OVER 7', 5.06, 0.72, 2.35, 1.3), b('two', 'TWO ONES', 0.2, 2.1, 2.35, 0.75), b('double', 'ANY DOUBLE', 2.63, 2.1, 2.35, 0.75), b('twelve', 'TWO SIXES', 5.06, 2.1, 2.35, 0.75), ...this.foot('dice', 3.1, W, sum(s.bets[this.me]))];
   }
 
@@ -337,8 +351,9 @@ export class Casino {
     const s = this.s.bj; if (!s) return null;
     const W = 7.6, me = s.seats[this.me], seats = Object.entries(s.seats), show = s.phase === 'show', n = show ? 2 + Math.floor(Math.max(0, performance.now() - (this.dealt || 0) - 300) / 700) : 2, D = s.dealer.slice(0, n), done = show && n >= s.dealer.length;
     const act = s.phase === 'play' && me && !me.done, text = s.phase === 'idle' ? t('Pick a chip, then press BET') : s.phase === 'bet' ? t('Cards in {0} s', Math.ceil(this.left('bj') / 1000)) : act ? t('Your move: {0} s', Math.ceil(this.left('bj') / 1000)) : s.phase === 'play' ? t('Waiting for the others') : done && me ? `${t(me.res)}${me.win ? `  +${coins(me.win)}` : ''}` : t('Dealer');
-    const btn = (title, a, i, on, fill, money) => ({ x: 4.62 + i * 0.97, y: 3.1, w: 0.92, h: 0.5, title: t(title), center: true, off: !on, fill: on ? fill : '', action: on ? { g: 'bj', a, money } : null });
-    return [...this.head(t('BLACKJACK'), text, W, done && me ? (me.win > me.n ? GREEN : me.win ? '#fff' : REDC) : '#fff'),
+    const best = act && this.tip ? bjBest(me.cards, s.dealer[0]) : '';
+    const btn = (title, a, i, on, fill, money) => ({ on: a === best, x: 4.62 + i * 0.97, y: 3.1, w: 0.92, h: 0.5, title: t(title), center: true, off: !on, fill: on ? fill : '', action: on ? { g: 'bj', a, money } : null });
+    return [{ x: 6.1, y: 0.82, w: 1.3, h: 0.56, title: t('HINT'), center: true, on: !!this.tip, action: { tip: 1 } }, ...this.head(t('BLACKJACK'), text, W, done && me ? (me.win > me.n ? GREEN : me.win ? '#fff' : REDC) : '#fff'),
       { art: (g) => {
         label(g, t('Dealer'), 0.3, 0.85, 0.22, MUTE, 'left'); drawCards(g, D, 1.5, 0.66, 0.62, 3.4);
         if (D.length) label(g, D.includes(-1) ? `${handValue([D[0]]).sum}+` : String(handValue(D).sum), 5.35, 1.1, 0.42);
@@ -390,11 +405,12 @@ export class Casino {
         }
         g.restore(); label(g, `×${x.toFixed(2)}`, 3.3, 1.75, 1.15, over ? REDC : '#fff', 'center', 700);
         s.hist.slice(0, 8).forEach((v, i) => { g.fillStyle = v >= 2 ? 'rgba(62,207,122,.25)' : 'rgba(224,72,63,.25)'; g.beginPath(); g.roundRect(0.25 + i * 1.01, 4.85, 0.93, 0.36, 0.08); g.fill(); label(g, '×' + v.toFixed(2), 0.71 + i * 1.01, 5.04, 0.21, v >= 2 ? GREEN : '#f08a80'); });
-        Object.entries(s.bets).slice(0, 6).forEach(([id, b], i) => { label(g, this.who(id), 8.6, 0.95 + i * 0.36, 0.25, this.color(id), 'left'); label(g, b.out ? `×${b.out.toFixed(2)}  +${short(Math.floor(b.n * b.out))}` : short(b.n), 12.1, 0.95 + i * 0.36, 0.25, b.out ? GREEN : over ? REDC : '#fff', 'right'); });
+        Object.entries(s.bets).slice(0, 4).forEach(([id, b], i) => { label(g, this.who(id), 8.6, 0.95 + i * 0.36, 0.25, this.color(id), 'left'); label(g, b.out ? `×${b.out.toFixed(2)}  +${short(Math.floor(b.n * b.out))}` : short(b.n), 12.1, 0.95 + i * 0.36, 0.25, b.out ? GREEN : over ? REDC : '#fff', 'right'); });
       } },
       run && me && !me.out ? { x: 8.55, y: 3.1, w: 3.6, h: 1.55, title: t('CASH OUT'), sub: coins(me.n * x), center: true, fill: GO, action: { g: 'crash', a: 'out' } }
         : { x: 8.55, y: 3.1, w: me && s.phase === 'bet' ? 2.1 : 3.6, h: 1.55, title: t('BET'), sub: me && !over ? coins(me.n) : coins(this.chip), center: true, off: !can, fill: can ? '#b98a24' : '', action: can ? { g: 'crash', a: 'bet', money: true } : null },
       ...(me && s.phase === 'bet' ? [{ x: 10.75, y: 3.1, w: 1.4, h: 1.55, title: t(s.go.includes(this.me) ? 'WAITING' : 'START'), center: true, fill: GO, action: { g: 'crash', a: 'go' } }] : []),
+      { text: t('GET OUT BY ITSELF AT'), x: 8.6, y: 2.38, w: 3.5, size: 0.2, color: MUTE }, ...AUTO_OUT.map((v, i) => ({ x: 8.55 + i * 0.605, y: 2.52, w: 0.56, h: 0.42, title: v ? '×' + v : t('OFF'), center: true, on: this.auto === v, action: { auto: v } })),
       ...this.chips(8.55, 4.85, 3.6, 0.55)];
   }
 
@@ -407,7 +423,7 @@ export class Casino {
         g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 0.025; g.beginPath(); g.moveTo(4.3, y + 0.7); g.lineTo(15.1, y + 0.7); g.stroke();
         for (let c = 0; c < 4; c++) { g.fillStyle = (c + i) % 2 ? '#fff' : '#111'; g.fillRect(14.45 + (c % 2) * 0.12, y + c * 0.175, 0.12, 0.175); }
       }) },
-      ...HORSES.map((h, i) => this.spot('horses', 'h' + i, { x: 0.25, y: 0.75 + i * 0.7, w: 3.9, h: 0.64, title: `${i + 1}  ${t(h.name)}`, center: false, note: '×' + h.pay, on: s.phase === 'show' && s.out.order[0] === i })), ...this.foot('horses', 5.1, W, sum(s.bets[this.me]))];
+      ...HORSES.map((h, i) => this.spot('horses', 'h' + i, { x: 0.25, y: 0.75 + i * 0.7, w: 3.9, h: 0.64, title: `${i + 1}  ${t(h.name)}`, center: false, note: `${pct(h.p)}  ×${h.pay}`, on: s.phase === 'show' && s.out.order[0] === i })), ...this.foot('horses', 5.1, W, sum(s.bets[this.me]))];
   }
 
   draw_wheel() {
@@ -446,17 +462,52 @@ export class Casino {
         : { x: 4.4, y: 3.3, w: 2.76, h: 1.3, title: t('START'), sub: t('bet {0}', coins(this.chip)), center: true, fill: '#d81f5a', action: { g: 'mines', i, a: 'start', money: true } }];
   }
 
+  draw_poker(i) {
+    const s = this.s.poker?.[i]; if (!s) return null;
+    const W = 7.6, play = s.phase === 'draw', mine = play && s.by === this.me, over = s.phase === 'over', hand = s.cards.length ? pokerHand(s.cards) : -1;
+    const text = mine ? t('Press the cards you want to keep') : play ? t('{0} is playing', this.who(s.by)) : over ? (s.win ? t('{0} wins {1}', this.who(s.by), coins(s.win)) : t('Nothing this time')) : t('Five cards. Keep the good ones, change the rest once');
+    return [...this.head(t('VIDEO POKER'), text, W, over ? (s.win ? GREEN : '#fff') : '#fff'),
+      ...POKER.flatMap(([name, pay], k) => this.row(5, 0.66 + k * 0.262, 2.4, 0.25, t(name), '×' + pay, hand === k ? GREEN : '#fff', hand === k)),
+      ...[0, 1, 2, 3, 4].map(k => ({ x: 0.2 + k * 0.94, y: 2.42, w: 0.88, h: 0.5, title: s.keep.includes(k) ? t('KEPT') : mine ? t('KEEP') : '', center: true, on: s.keep.includes(k) && play, off: !mine, action: mine ? { g: 'poker', i, a: 'keep', k } : null })),
+      ...(mine ? [0, 1, 2, 3, 4].map(k => ({ x: 0.2 + k * 0.94, y: 0.7, w: 0.88, h: 1.62, title: '', action: { g: 'poker', i, a: 'keep', k } })) : []),
+      { key: [s.cards, s.keep], art: (g) => (s.cards.length ? s.cards : [-1, -1, -1, -1, -1]).forEach((c, k) => drawCard(g, c, 0.24 + k * 0.94, play && s.keep.includes(k) ? 0.76 : 0.94, 0.8)) },
+      ...this.chips(0.2, 3.1, 4.6),
+      mine ? { x: 5, y: 3.1, w: 2.4, h: 0.5, title: t(s.keep.length === 5 ? 'KEEP ALL' : 'CHANGE THE REST'), center: true, fill: GO, action: { g: 'poker', i, a: 'draw' } }
+        : { x: 5, y: 3.1, w: 2.4, h: 0.5, title: `${t('DEAL')}  ${short(this.chip)}`, center: true, off: play, fill: play ? '' : '#b98a24', action: play ? null : { g: 'poker', i, a: 'deal', money: true } }];
+  }
+
+  // What the evening really cost: written down by the room, nothing left out
+  draw_stats() {
+    const list = Object.entries(this.game.stat || {}).sort((a, b) => b[1][0] - a[1][0]), bet = list.reduce((n, [, v]) => n + v[0], 0), won = list.reduce((n, [, v]) => n + v[1], 0), net = won - bet;
+    const signed = (n) => (n > 0 ? '+' : '') + coins(n), box = (name, v, x, color) => [{ x, y: 0.7, w: 2.35, h: 0.86, title: '' }, { text: name, x: x + 0.12, y: 0.87, w: 2.1, size: 0.19, color: MUTE }, { text: v, x: x + 0.12, y: 1.26, w: 2.1, size: 0.38, color, weight: 700 }];
+    return [...this.head(t('YOUR GAMES'), t('Since you entered this room'), 7.6, MUTE),
+      ...box(t('Bet'), coins(bet), 0.2, '#fff'), ...box(t('Came back'), coins(won), 2.63, '#fff'), ...box(t('Result'), signed(net), 5.06, net > 0 ? GREEN : net < 0 ? REDC : '#fff'),
+      ...(list.length ? list.slice(0, 10).flatMap(([game, [b, w]], i) => this.row(0.2 + (i % 2) * 3.65, 1.68 + Math.floor(i / 2) * 0.32, 3.55, 0.3, t(game), signed(w - b), w > b ? GREEN : w < b ? REDC : '#fff')) : [{ text: t('Nothing played yet'), x: 0.2, y: 2.3, w: 7.2, size: 0.3, align: 'center', color: MUTE }]),
+      { text: t('Every game keeps a little. Play long enough and the house wins.'), x: 0.2, y: 3.48, w: 7.2, size: 0.23, align: 'center', color: GOLD }];
+  }
+
+  draw_odds() {
+    return [...this.head(t('HOW FAIR IS IT?'), t('Of 100 coins this many come back'), 7.6, MUTE),
+      ...Object.entries(BACK_PCT).flatMap(([game, v], i) => this.row(0.2 + (i % 2) * 3.65, 0.72 + Math.floor(i / 2) * 0.44, 3.55, 0.4, t(game), v.toLocaleString(document.documentElement.lang || 'en'))),
+      { text: t('On average, over many rounds. Blackjack and poker: when you play well.'), x: 0.2, y: 3.5, w: 7.2, size: 0.22, align: 'center', color: MUTE }];
+  }
+
   // ---------- shop, cases, cashier ----------
   picture(g, id, x, y, w, h) {
     const p = this.art[id], it = ITEMS[id];
     if (it.slot === 'trail') { const l = g.createLinearGradient(x, 0, x + w, 0); if (it.c === 'rainbow') for (let k = 0; k <= 6; k++) l.addColorStop(k / 6, `hsl(${k * 55},100%,62%)`); else { l.addColorStop(0, it.c + '00'); l.addColorStop(1, it.c); } g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(-0.35); g.translate(-x - w / 2, 0); g.fillStyle = l; g.fillRect(x + w * 0.05, -0.035, w * 0.9, 0.07); g.restore(); return; }
+    if (it.slot === 'boom') { // sparks flying apart
+      const X = x + w / 2, Y = y + h / 2, m = Math.min(w, h); let h0 = 7;
+      for (let i = 0; i < 34; i++) { h0 = h0 * 16807 % 2147483647; const a = i * 2.4, r = (0.06 + (h0 % 100) / 100 * 0.42) * m, R = (0.018 + (h0 % 7) * 0.007) * m; g.fillStyle = id === 'b_rainbow' ? `hsl(${i * 41 % 360},100%,62%)` : id === 'b_confetti' ? ['#ff5d8f', '#ffd23f', '#4ab8ff', '#7dff9a', '#b57cff'][i % 5] : i % 4 ? it.c : '#ffffff'; g.beginPath(); g.arc(X + Math.cos(a) * r, Y + Math.sin(a) * r, R, 0, 7); g.fill(); }
+      return;
+    }
     if (!p) { if (!this.queue.includes(id)) this.queue.push(id); return label(g, '…', x + w / 2, y + h / 2, 0.3, MUTE); }
     const k = Math.min(w / p.width, h / p.height); g.drawImage(p, x + (w - p.width * k) / 2, y + (h - p.height * k) / 2, p.width * k, p.height * k);
   }
   draw_shop() {
     const w = wallet(), all = itemsOf(this.tab), pages = Math.ceil(all.length / 16), page = this.page % pages, list = all.slice(page * 16, page * 16 + 16), sel = ITEMS[this.sel], per = 8, cw = 1.62, ch = list.length > 8 ? 1.62 : 2.4, own = sel && w.own.includes(this.sel), on = sel && w.wear[sel.slot] === this.sel;
-    const place = (i) => [0.25 + (i % per) * cw, 0.88 + Math.floor(i / per) * (ch + 0.08)];
-    return [{ text: t('SHOP'), x: 0.25, y: 0.42, w: 1.6, size: 0.46, color: GOLD, weight: 700 }, ...Object.entries(SLOTS).map(([k, name], i) => ({ x: 1.95 + i * 1.13, y: 0.16, w: 1.08, h: 0.54, title: t(name), center: true, on: this.tab === k, action: { tab: k } })), { text: `${coins(w.coins)} ${t('coins')}`, x: 11.05, y: 0.44, w: 2.12, size: 0.36, align: 'right', color: '#ffdc8a' },
+    const place = (i) => [0.25 + (i % per) * cw, 1.44 + Math.floor(i / per) * (ch + 0.08)];
+    return [{ text: t('SHOP'), x: 0.25, y: 0.46, w: 1.9, size: 0.5, color: GOLD, weight: 700 }, ...Object.entries(SLOTS).map(([k, name], i) => ({ x: 2.3 + (i % 6) * 1.45, y: 0.16 + Math.floor(i / 6) * 0.6, w: 1.39, h: 0.54, title: t(name), center: true, on: this.tab === k, action: { tab: k } })), { text: `${coins(w.coins)} ${t('coins')}`, x: 11.05, y: 0.44, w: 2.12, size: 0.36, align: 'right', color: '#ffdc8a' },
       ...list.map((id, i) => { const [x, y] = place(i); return { x, y, w: cw - 0.08, h: ch, title: '', on: this.sel === id, accent: RARITY[ITEMS[id].r].color, action: { sel: id } }; }),
       { key: [w.own.length, w.wear, list.map(id => !!this.art[id])], art: (g) => list.forEach((id, i) => {
         const it = ITEMS[id], [X, Y] = place(i), W = cw - 0.08, has = w.own.includes(id), wear = w.wear[it.slot] === id;
@@ -464,10 +515,10 @@ export class Casino {
         const name = t(it.name); let size = 0.19; g.font = `600 ${size}px ${FONT}`; size *= Math.min(1, (W - 0.12) / g.measureText(name).width);
         label(g, name, X + W / 2, Y + ch - 0.34, size); label(g, wear ? t('Wearing') : has ? t('Yours') : coins(it.price), X + W / 2, Y + ch - 0.13, 0.18, wear ? GREEN : has ? '#9fd0ff' : GOLD);
       }) },
-      ...(pages > 1 ? [{ x: 0.3, y: 4.62, w: 1.9, h: 0.72, title: `${page + 1} / ${pages}  ▶`, center: true, action: { page: page + 1 } }] : []),
-      ...(sel ? [{ text: `${t(sel.name)}  ·  ${t(RARITY[sel.r].name)}`, x: 2.5, y: 4.98, w: 6.5, size: 0.34, color: RARITY[sel.r].color }, own ? { x: 9.3, y: 4.62, w: 3.8, h: 0.72, title: t(on ? 'TAKE OFF' : 'WEAR'), center: true, fill: on ? '#5a4650' : GO, action: { g: 'shop', a: 'wear', k: sel.slot, id: on ? '' : this.sel } }
-        : { x: 9.3, y: 4.62, w: 3.8, h: 0.72, title: `${t('BUY')}  ${coins(sel.price)}`, center: true, off: w.coins < sel.price, fill: w.coins < sel.price ? '' : GO, action: w.coins < sel.price ? null : { g: 'shop', a: 'buy', id: this.sel } }]
-        : [{ text: t('Press something to try it on. The figure next to the gate shows it.'), x: 2.5, y: 4.98, w: 10.4, size: 0.3, color: MUTE }])];
+      ...(pages > 1 ? [{ x: 0.3, y: 5.2, w: 1.9, h: 0.72, title: `${page + 1} / ${pages}  ▶`, center: true, action: { page: page + 1 } }] : []),
+      ...(sel ? [{ text: `${t(sel.name)}  ·  ${t(RARITY[sel.r].name)}`, x: 2.5, y: 5.56, w: 6.5, size: 0.34, color: RARITY[sel.r].color }, own ? { x: 9.3, y: 5.2, w: 3.8, h: 0.72, title: t(on ? 'TAKE OFF' : 'WEAR'), center: true, fill: on ? '#5a4650' : GO, action: { g: 'shop', a: 'wear', k: sel.slot, id: on ? '' : this.sel } }
+        : { x: 9.3, y: 5.2, w: 3.8, h: 0.72, title: `${t('BUY')}  ${coins(sel.price)}`, center: true, off: w.coins < sel.price, fill: w.coins < sel.price ? '' : GO, action: w.coins < sel.price ? null : { g: 'shop', a: 'buy', id: this.sel } }]
+        : [{ text: this.tab === 'dance' ? keyed(t('Try one on the figure next to the gate. In the room you dance with H'), t) : t('Press something to try it on. The figure next to the gate shows it.'), x: 2.5, y: 5.56, w: 10.4, size: 0.3, color: MUTE }])];
   }
 
   draw_case() {
@@ -482,7 +533,7 @@ export class Casino {
         for (let i = Math.max(0, Math.floor(pos) - 3); i < pos + 4; i++) { const id = strip(i), x = W / 2 + (i - pos) * 1.86 - 0.88; g.fillStyle = RARITY[ITEMS[id].r].color + '33'; g.fillRect(x, 0.82, 1.76, 1.66); g.fillStyle = RARITY[ITEMS[id].r].color; g.fillRect(x, 2.4, 1.76, 0.08); this.picture(g, id, x + 0.15, 0.9, 1.46, 1.1); label(g, t(ITEMS[id].name), x + 0.88, 2.2, 0.17); }
         g.restore(); g.fillStyle = GOLD; g.fillRect(W / 2 - 0.025, 0.66, 0.05, 1.98);
       } },
-      ...Object.entries(CASES).map(([id, c], i) => ({ x: 0.25 + i * 2.5, y: 2.85, w: 2.4, h: 1.3, title: t(c.name), sub: `${coins(c.price)} ${t('coins')}`, center: true, off: busy, fill: busy ? '' : ['#2a5fb5', '#6a257d', '#2a7d5f', '#a87c2a'][i], ink: busy ? '' : '#fff', action: busy ? null : { g: 'case', id } })),
+      ...Object.entries(CASES).map(([id, c], i) => ({ x: 0.25 + i * 1.99, y: 2.85, w: 1.92, h: 1.3, title: t(c.name), sub: `${coins(c.price)} ${t('coins')}`, center: true, off: busy, fill: busy ? '' : ['#2a5fb5', '#6a257d', '#2a7d5f', '#b5472a', '#a87c2a'][i], ink: busy ? '' : '#fff', action: busy ? null : { g: 'case', id } })),
       { text: t('Legendary: {0}%, VIP Case {1}%. Doubles give {2}% of the price back.', 2.5, 14, 40), x: 0.3, y: 4.47, w: 9.8, size: 0.24, color: MUTE, align: 'center' }];
   }
 
@@ -519,6 +570,10 @@ export class Casino {
   dressModel() {
     const w = { ...wallet().wear }; if (this.sel) w[ITEMS[this.sel].slot] = this.sel;
     this.model.setLook('', '#e4e2dc', w);
+    // the pet next to it, and the dance you look at
+    if (this.pet?.id !== w.pet) { this.pet?.remove(); this.pet = w.pet ? new Pet(this.root, w.pet) : null; if (this.pet) this.pet.mesh.scale.setScalar(1.5); }
+    const dance = this.tab === 'dance' && this.sel;
+    if (this.dancing !== dance) { this.dancing = dance; if (dance) { this.model.hold('hands'); this.model.dance(dance); } else { this.model.stopDance(); this.model.hold('arms', 'ak47'); } }
     dressGun(this.gun, w.skin, '');
     dressGun(this.knife, w.knife, '');
     this.knife.visible = this.tab === 'knife'; this.gun.visible = !this.knife.visible;
@@ -531,14 +586,21 @@ export class Casino {
     const id = this.queue.shift(), it = ITEMS[id], wear = { [it.slot]: id };
     const s = this.studio ??= (() => {
       const only = (yes) => { const m = WeaponMeshBuilder.createWeaponMesh('ak47', WEAPON_DEFINITIONS.ak47); m.children = m.children.filter(o => yes(o.name)); return m; };
+      const hands = only(n => n === 'glove' || n === 'off'), left = hands.children.find(o => o.name === 'off');
+      left.children = left.children.filter(o => o.name === 'glove');
       const doll = new Rig(new THREE.Scene(), '', '#aeb4bd'); doll.root.visible = true; doll.hold('hands'); doll.label.removeFromParent();
-      return { ...photoStudio(this.game.app.renderer, 256, 160), gun: only(n => !['glove', 'sleeve', 'muzzleFlash'].includes(n)), hands: only(n => n === 'glove'), knife: bareKnife(), doll };
+      return { ...photoStudio(this.game.app.renderer, 256, 160), gun: only(n => !['glove', 'sleeve', 'off', 'muzzleFlash'].includes(n)), hands, knife: bareKnife(), doll };
     })();
     if (it.slot === 'skin') { dressGun(s.gun, id); this.art[id] = s.snap(s.gun); }
     else if (it.slot === 'knife') { dressGun(s.knife, id); this.art[id] = s.snap(s.knife); }
     else if (it.slot === 'glove') { dressGun(s.hands, '', id); this.art[id] = s.snap(s.hands, [2, 1.2, -1.6], 0.12); }
-    else {
-      const d = s.doll, head = it.slot === 'hat' || it.slot === 'face';
+    else if (it.slot === 'pet') { const m = new THREE.Mesh(petShape(id), BODY_MAT); this.art[id] = s.snap(m, [-1.5, 0.9, -2.6], 0.1); }
+    else if (it.slot === 'dance') { // a moment in the middle of it
+      const d = s.doll; d.setLook('', '#ff8a5c', {}); d.dance(id);
+      for (let i = 0; i < ({ d_flip: 45, d_float: 70, d_zeybek: 22, d_floss: 34 }[id] || 40); i++) d.moveDance(0, 0, 0, 0, 1 / 60);
+      const scene = d.root.parent; d.root.position.set(0, 0, 0); this.art[id] = s.snap(d.root, [-1.1, 0.3, -2.6], 0.1); d.stopDance(); d.pose(0, 0, 0, 0, 0, 0); scene?.add(d.root);
+    } else {
+      const d = s.doll, head = it.slot === 'hat' || it.slot === 'face' || it.slot === 'char';
       d.setLook('', '#aeb4bd', wear);
       const o = it.slot === 'hat' ? d.extra.hat : head ? d.head : it.slot === 'back' ? d.extra.back : d.body, home = o.parent, pos = o.position.clone();
       this.art[id] = s.snap(o, it.slot === 'back' ? [1.3, 0.6, 2.6] : [-1.1, 0.5, -2.6], 0.1);
@@ -612,7 +674,8 @@ export class Casino {
     if (s.bj?.phase === 'show') { const n = 2 + Math.floor(Math.max(0, now - this.dealt - 300) / 700); if (n !== this.bjN) { this.bjN = n; this.layBj(n); if (n > 2 && n <= s.bj.dealer.length) this.hear('card', TABLES.blackjack); } } else this.bjN = 0;
     if (s.baccarat?.phase === 'play') { const n = Math.floor(this.since('baccarat') / 750); if (n !== this.bacN) { this.bacN = n; this.layBaccarat(); if (n < s.baccarat.out.p.length + s.baccarat.out.b.length) this.hear('card', TABLES.baccarat); } }
     const turn = now * 0.0006;
-    this.model.pose(LOOK.x, 0.3, LOOK.z, turn, 0, delta);
+    if (this.dancing) this.model.moveDance(LOOK.x, 0.3, LOOK.z, Math.PI * 0.62, delta); else this.model.pose(LOOK.x, 0.3, LOOK.z, turn, 0, delta);
+    if (this.pet) this.pet.stand(LOOK.x - 0.85, 0.3, LOOK.z + 0.55, turn, delta);
     this.gunSpin.rotation.y = -turn * 1.3;
     if (s.case?.item && this.left('case') > 0) tick('case', Math.floor(42 * ease(Math.min(1, (1 - this.left('case') / CASE_MS) * 1.08))), [CZ.x, 46.5], 0.9);
   }

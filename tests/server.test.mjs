@@ -4,7 +4,7 @@ import WebSocket from 'ws';
 import { startServer, PROTOCOL } from '../server/server.mjs';
 import { Room } from '../server/room.mjs';
 import { runBots, gridFor, spotAt, findPath } from '../server/bots.mjs';
-import { MAPS, mapsFor, LEVELS } from '../shared/maps.mjs';
+import { MAPS, mapsFor, LEVELS, GUN_ORDER } from '../shared/maps.mjs';
 import { laneMap, BOOTHS, AIM_TIME } from '../shared/freeroom.mjs';
 
 const s = await startServer({ port: 0, name: 'test', password: 'pw', hostKey: 'KEY', maxPlayers: 3 });
@@ -217,7 +217,7 @@ a.send({ t: 'hit', id: b.id, w: 'awp' }); await wait();
 assert.equal(get(b).hp, 100);
 for (let i = 0; i < 6; i++) { a.send({ t: 'hit', id: b.id, w: 'mp9' }); await wait(70); }
 assert.equal(get(a).score, 1);
-assert.equal(room.gunFor(get(a)), 'phantom');
+assert.equal(room.gunFor(get(a)), GUN_ORDER[1]);
 
 // teams: no friendly fire
 await play('tdm', 'depot'); await skip(1500);

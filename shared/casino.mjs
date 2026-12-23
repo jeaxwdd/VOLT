@@ -4,7 +4,7 @@ import { box } from './maps.mjs';
 
 export const START_COINS = 5000, CHIPS = [10, 50, 100, 500, 1000, 5000], MAX_BET = 50000, HELP = { below: 100, coins: 300, every: 120000 };
 // What playing the rest of the game earns
-export const PAY = { kill: 15, win: 150, match: 30, checkpoint: 2, jump: { easy: 0.7, normal: 1, hard: 1.5 }, aim: 150, podium: [400, 200, 100], record: 300, better: 100 }; // podium: a race on a course; record: taken from somebody else
+export const PAY = { kill: 15, win: 150, match: 30, checkpoint: 2, jump: { easy: 0.7, normal: 1, hard: 1.5 }, aim: 150, podium: [400, 200, 100], record: 300, better: 100, zombie: 5, wave: 25 }; // podium: a race on a course; record: taken from somebody else
 
 // ---------- cards: 0-51, 0-12 = ace to king of spades, then hearts, diamonds, clubs ----------
 export const rank = (c) => c % 13, suit = (c) => Math.floor(c / 13);
@@ -103,9 +103,32 @@ export const PLINKO = [26, 9, 4, 2, 1.1, 0.6, 0.3, 0.6, 1.1, 2, 4, 9, 26], PLINK
 export const MINES = [3, 5, 10];
 export const minesPay = (mines, open) => { let m = 0.98; for (let i = 0; i < open; i++) m *= (25 - i) / (25 - mines - i); return Math.floor(m * 100) / 100; };
 
+// ---------- video poker: five cards, keep what you like, the rest is changed once. Playing well decides ----------
+export const POKER = [['Royal flush', 500], ['Straight flush', 50], ['Four of a kind', 25], ['Full house', 9], ['Flush', 6], ['Straight', 4], ['Three of a kind', 3], ['Two pairs', 2], ['Jacks or better', 1]];
+export function pokerHand(cards) { // place in POKER, -1 for nothing
+  const r = cards.map(rank).sort((a, b) => a - b), n = Array(13).fill(0), flush = cards.every(c => suit(c) === suit(cards[0]));
+  for (const x of r) n[x]++;
+  const high = r.join() === '0,9,10,11,12', row = high || (new Set(r).size === 5 && r[4] - r[0] === 4), most = Math.max(...n), pairs = n.filter(x => x === 2).length;
+  return flush && high ? 0 : flush && row ? 1 : most === 4 ? 2 : most === 3 && pairs ? 3 : flush ? 4 : row ? 5 : most === 3 ? 6 : pairs === 2 ? 7 : n[0] === 2 || n[10] === 2 || n[11] === 2 || n[12] === 2 ? 8 : -1;
+}
+export const pokerPay = (cards) => POKER[pokerHand(cards)]?.[1] || 0;
+export const deck = (random = Math.random) => { const s = [...Array(52).keys()]; for (let i = 51; i > 0; i--) { const k = Math.floor(random() * (i + 1)); [s[i], s[k]] = [s[k], s[i]]; } return s; };
+
+// The move that loses least at blackjack, for the hint at the table
+export function bjBest(cards, up) {
+  const { sum, soft } = handValue(cards), d = rank(up) ? Math.min(10, rank(up) + 1) : 11, two = cards.length === 2;
+  if (soft) return two && ((sum === 18 && d > 2 && d < 7) || (sum === 17 && d > 2 && d < 7) || (sum > 12 && sum < 17 && d > 3 && d < 7)) ? 'double' : sum > 18 || (sum === 18 && d < 9) ? 'stand' : 'hit';
+  if (two && (sum === 11 || (sum === 10 && d < 10) || (sum === 9 && d > 2 && d < 7))) return 'double';
+  return sum > 16 || (sum > 12 && d < 7) || (sum === 12 && d > 3 && d < 7) ? 'stand' : 'hit';
+}
+
+// Of 100 coins, how many come back on average. Written on a board in the casino; tests/casino.test.mjs checks them
+export const BACK_PCT = { 'Coin Duel': 100, Blackjack: 99, Crash: 99, 'Video Poker': 99, Baccarat: 98.5, Dice: 98, Mines: 98, 'Horse Race': 98, Roulette: 97.3, Slots: 97, Plinko: 97, 'Lucky Wheel': 96 };
+export const AUTO_OUT = [0, 1.5, 2, 3, 5, 10];
+
 // ---------- things to buy ----------
 export const RARITY = [{ name: 'Common', color: '#8fa3bf' }, { name: 'Rare', color: '#4b8bff' }, { name: 'Epic', color: '#b05cff' }, { name: 'Legendary', color: '#f5b93a' }];
-export const SLOTS = { hat: 'Hats', face: 'Faces', outfit: 'Clothes', back: 'Back', skin: 'Weapon skins', knife: 'Knife skins', glove: 'Gloves', trail: 'Bullet trails' };
+export const SLOTS = { char: 'Characters', hat: 'Hats', face: 'Faces', outfit: 'Clothes', back: 'Back', pet: 'Pets', skin: 'Weapon skins', knife: 'Knife skins', glove: 'Gloves', trail: 'Bullet trails', boom: 'Kill effects', dance: 'Dances' };
 const item = (slot, r, name, price, extra) => ({ slot, r, name, price, ...extra });
 export const ITEMS = {
   cap: item('hat', 0, 'Baseball Cap', 400), beanie: item('hat', 0, 'Beanie', 400), party: item('hat', 0, 'Party Hat', 600), headset: item('hat', 0, 'Headset', 700),
@@ -149,13 +172,41 @@ export const ITEMS = {
   k_slaughter: item('knife', 2, 'Slaughter', 8000, { c: '#d02a34' }), k_tiger: item('knife', 2, 'Tiger Tooth', 9000, { c: '#f0a020' }), k_aqua: item('knife', 2, 'Deep Sea', 9000, { c: '#1fa8b8' }), k_cosmic: item('knife', 2, 'Cosmic', 10000, { c: '#8a3fd0' }), k_neon: item('knife', 2, 'Neon Edge', 11000, { c: '#38f0c8' }),
   k_fade: item('knife', 3, 'Fade', 22000, { c: '#f07ab0' }), k_marble: item('knife', 3, 'Marble Fade', 26000, { c: '#e04a4a' }), k_ruby: item('knife', 3, 'Blood Ruby', 30000, { c: '#e01030' }), k_sapphire: item('knife', 3, 'Sapphire', 34000, { c: '#1a50f0' }), k_pearl: item('knife', 3, 'Black Pearl', 40000, { c: '#3a2a5a' }), k_dragon: item('knife', 3, 'Golden Dragon', 50000, { c: '#e0b040' }),
   torange: item('trail', 0, 'Orange Trail', 500, { c: '#ff9a3d' }), tcyan: item('trail', 1, 'Ice Trail', 1500, { c: '#8cf0ff' }), tlime: item('trail', 1, 'Acid Trail', 1500, { c: '#c6ff3d' }), tblack: item('trail', 2, 'Shadow Trail', 4000, { c: '#5a4a7a' }),
-  tfire: item('trail', 2, 'Fire Trail', 4500, { c: '#ff5a1f' }), tdiamond: item('trail', 3, 'Diamond Trail', 12000, { c: '#c8f2ff' })
+  tfire: item('trail', 2, 'Fire Trail', 4500, { c: '#ff5a1f' }), tdiamond: item('trail', 3, 'Diamond Trail', 12000, { c: '#c8f2ff' }),
+  // characters: a head, a skin and mostly a tail. Clothes can be worn over them
+  c_bear: item('char', 0, 'Teddy Bear', 1200), c_frog: item('char', 0, 'Frog', 1200), c_pig: item('char', 0, 'Pig', 1000), c_chick: item('char', 0, 'Chicken', 1400),
+  c_fox: item('char', 1, 'Fox', 3500), c_panda: item('char', 1, 'Panda', 3500), c_penguin: item('char', 1, 'Penguin', 3200), c_zombie: item('char', 1, 'Zombie', 3800),
+  c_tiger: item('char', 2, 'Tiger Warrior', 9000), c_shark: item('char', 2, 'Shark', 9500), c_alien: item('char', 2, 'Alien', 8500), c_bones: item('char', 2, 'Skeleton', 10000),
+  c_unicorn: item('char', 3, 'Unicorn', 26000), c_dragon: item('char', 3, 'Dragon', 32000), c_cyborg: item('char', 3, 'Cyborg', 28000), c_statue: item('char', 3, 'Golden Statue', 80000),
+  // pets walk or fly behind you
+  p_chick: item('pet', 0, 'Chick', 1000), p_turtle: item('pet', 0, 'Little Turtle', 1000), p_slime: item('pet', 0, 'Slime', 1300), p_dog: item('pet', 1, 'Dog', 3500), p_cat: item('pet', 1, 'Cat', 3500), p_bee: item('pet', 1, 'Bee', 3000),
+  p_ghost: item('pet', 2, 'Little Ghost', 9000), p_drone: item('pet', 2, 'Drone', 9500), p_robodog: item('pet', 2, 'Robot Dog', 11000), p_dragon: item('pet', 3, 'Baby Dragon', 35000), p_golden: item('pet', 3, 'Golden Cat', 45000),
+  // dances, everybody can wave
+  d_clap: item('dance', 0, 'Clapping', 500), d_dab: item('dance', 0, 'Dab', 800), d_flex: item('dance', 1, 'Show Muscles', 2000), d_robot: item('dance', 1, 'Robot Dance', 2500), d_jacks: item('dance', 1, 'Jumping Jacks', 1800),
+  d_floss: item('dance', 2, 'Floss', 6000), d_disco: item('dance', 2, 'Disco', 6500), d_zeybek: item('dance', 2, 'Zeybek', 7000), d_flip: item('dance', 3, 'Backflip', 15000), d_float: item('dance', 3, 'Levitation', 20000),
+  // what happens where somebody went down
+  b_confetti: item('boom', 0, 'Confetti', 1200, { c: '#ff5d8f' }), b_water: item('boom', 0, 'Water Balloon', 900, { c: '#4ab8ff' }), b_coins: item('boom', 1, 'Coin Rain', 3000, { c: '#ffc83d' }), b_toxic: item('boom', 1, 'Toxic Cloud', 2800, { c: '#9be82a' }),
+  b_bolt: item('boom', 2, 'Lightning Strike', 9000, { c: '#9fc4ff' }), b_firework: item('boom', 2, 'Firework', 8500, { c: '#ff7a3d' }), b_nova: item('boom', 3, 'Supernova', 24000, { c: '#b57cff' }), b_rainbow: item('boom', 3, 'Rainbow Burst', 20000, { c: '#7dffb0' }),
+  dots: item('skin', 0, 'Polka Dots', 700, { c: '#f2f2f2' }), plaid: item('skin', 0, 'Red Plaid', 800, { c: '#b02a2a' }), bubble: item('skin', 1, 'Bubblegum', 2000, { c: '#ff9ed2' }), graffiti: item('skin', 1, 'Graffiti', 2400, { c: '#f25a9a' }),
+  snake: item('skin', 1, 'Snake Skin', 2200, { c: '#8a9a4a' }), comic: item('skin', 1, 'Comic Book', 2500, { c: '#ffd23f' }), aurora: item('skin', 2, 'Northern Lights', 6400, { c: '#3df0b0' }), bones: item('skin', 2, 'Bone Yard', 5600, { c: '#d8d0bc' }),
+  arcade: item('skin', 2, 'Arcade', 6200, { c: '#4a5cff' }), glass: item('skin', 2, 'Stained Glass', 7000, { c: '#e0a83a' }), sapphire: item('skin', 3, 'Sapphire Stone', 18000, { c: '#2050e0' }), bloodmoon: item('skin', 3, 'Blood Moon', 23000, { c: '#c01020' }),
+  volt: item('skin', 3, 'VOLT', 35000, { c: '#ff6a3d' }), dragonice: item('skin', 3, 'Ice Dragon', 28000, { c: '#7fe0ff' }),
+  k_bone: item('knife', 0, 'Bone', 900, { c: '#e0d6bc' }), k_water: item('knife', 1, 'Bright Water', 3300, { c: '#4a90b8' }), k_auto: item('knife', 2, 'Autotronic', 9500, { c: '#c02030' }), k_aurora: item('knife', 2, 'Aurora', 10500, { c: '#3df0b0' }),
+  k_prism: item('knife', 3, 'Prism', 28000, { c: '#b8a5ff' }), k_volt: item('knife', 3, 'High VOLTage', 45000, { c: '#ff6a3d' }),
+  sky_g: item('glove', 0, 'Sky Gloves', 300, { c: '#7ab8e8' }), lilac_g: item('glove', 1, 'Lilac Gloves', 1200, { c: '#b9a0e8' }), neon_g: item('glove', 2, 'Neon Gloves', 4000, { c: '#39ffb0' }), volt_g: item('glove', 3, 'VOLT Gloves', 14000, { c: '#ff6a3d' }),
+  tcoral: item('trail', 0, 'Coral Trail', 500, { c: '#ff8a7a' }), tmint: item('trail', 1, 'Mint Trail', 1500, { c: '#7dffcf' }), tvolt: item('trail', 3, 'VOLT Trail', 14000, { c: '#ff6a3d' }),
+  sprout: item('hat', 0, 'Sprout', 500), flowers: item('hat', 1, 'Flower Crown', 1700), grad: item('hat', 1, 'Graduation Cap', 1900), fin: item('hat', 1, 'Shark Fin', 2100), cake: item('hat', 2, 'Birthday Cake', 5200), ufo: item('hat', 2, 'UFO', 6200),
+  disco: item('hat', 3, 'Disco Ball', 20000), voltcrown: item('hat', 3, 'VOLT Crown', 45000),
+  gum: item('face', 0, 'Bubble Gum', 500), monocle: item('face', 1, 'Monocle', 1600), snorkel: item('face', 1, 'Diving Mask', 1800), vr: item('face', 2, 'VR Headset', 5200), laser: item('face', 3, 'Laser Eyes', 18000),
+  basket: item('outfit', 0, 'Basketball Kit', 900), chefcoat: item('outfit', 1, 'Chef Coat', 2300), fireman: item('outfit', 1, 'Firefighter', 3000), wizrobe: item('outfit', 2, 'Wizard Robe', 7200), cyber: item('outfit', 2, 'Neon Suit', 8000), magma: item('outfit', 3, 'Magma Armour', 38000),
+  skate: item('back', 0, 'Skateboard', 900), boombox: item('back', 1, 'Boombox', 2400), surfboard: item('back', 1, 'Surfboard', 2500), greatsword: item('back', 2, 'Giant Sword', 7500), butterfly: item('back', 2, 'Butterfly Wings', 9500), crystal: item('back', 3, 'Crystal Wings', 40000)
 };
 export const itemsOf = (slot) => Object.keys(ITEMS).filter(id => ITEMS[id].slot === slot).sort((a, b) => ITEMS[a].price - ITEMS[b].price);
 export const CASES = {
   hats: { name: 'Hat Case', price: 900, slots: ['hat'], odds: [0.6, 0.27, 0.105, 0.025] },
   skins: { name: 'Skin Case', price: 1200, slots: ['skin', 'knife'], odds: [0.6, 0.27, 0.105, 0.025] },
   style: { name: 'Style Case', price: 1800, slots: ['outfit', 'face', 'back'], odds: [0.6, 0.27, 0.105, 0.025] },
+  fun: { name: 'Fun Case', price: 2600, slots: ['char', 'pet', 'dance', 'boom'], odds: [0.6, 0.27, 0.105, 0.025] },
   vip: { name: 'VIP Case', price: 6000, slots: Object.keys(SLOTS), odds: [0, 0.5, 0.36, 0.14] }
 };
 export const CASE_MS = 6200, REFUND = 0.4; // something you already own comes back as coins
@@ -167,13 +218,39 @@ export function openCase(id, random = Math.random) {
   return list[Math.floor(random() * list.length)];
 }
 
+// ---------- levels: every coin earned by playing counts, betting does not ----------
+export const NO_XP = new Set([...Object.keys(BACK_PCT), 'From the cashier', 'A present', 'You already have it', 'Level up', 'Gift of the day']);
+export const xpFor = (level) => 75 * level * (level - 1);          // what it takes in total: 150 for level 2, 6750 for 10, 183750 for 50
+export const levelOf = (xp) => Math.floor((1 + Math.sqrt(1 + 4 * xp / 75)) / 2);
+export const levelPay = (level) => Math.min(3000, 100 + level * 50);
+// Adds to { coins, xp } and pays every level that was reached; gives back that pay
+export function gainXp(w, n) {
+  const from = levelOf(w.xp || 0);
+  w.xp = Math.min(1e9, (w.xp || 0) + n);
+  let pay = 0;
+  for (let l = from + 1; l <= levelOf(w.xp); l++) pay += levelPay(l);
+  w.coins = Math.min(1e9, w.coins + pay);
+  return pay;
+}
+// A present for coming back: more every day in a row, the seventh day is the best and stays that way
+export const GIFTS = [300, 400, 500, 650, 800, 1000, 2000];
+const dayNo = (day) => Math.round(Date.parse(day + 'T00:00:00Z') / 864e5);
+// saved = { day, row }; null when today's present is already taken
+export function giftOf(saved, day) {
+  const gap = saved?.day ? dayNo(day) - dayNo(saved.day) : 99;
+  if (!(gap > 0)) return null;
+  const row = gap === 1 ? Math.max(1, Math.floor(saved.row) || 1) + 1 : 1;
+  return { day, row, coins: GIFTS[Math.min(row, 7) - 1] };
+}
+
 // What a player brings along. It comes from another PC, so only sensible values pass
 // ponytail: friends could edit their own save file; an account server would be needed to stop that
 export function cleanWallet(w) {
   const own = (Array.isArray(w?.own) ? w.own : []).filter((id, i, a) => typeof id === 'string' && Object.hasOwn(ITEMS, id) && a.indexOf(id) === i), wear = {};
   for (const slot in SLOTS) { const id = w?.wear?.[slot]; if (own.includes(id) && ITEMS[id].slot === slot) wear[slot] = id; }
   const coins = Number.isFinite(w?.coins) ? Math.floor(Math.min(1e9, Math.max(0, w.coins))) : START_COINS;
-  return { coins, own, wear };
+  const xp = Number.isFinite(w?.xp) ? Math.floor(Math.min(1e9, Math.max(0, w.xp))) : 0;
+  return { coins, own, wear, xp };
 }
 
 // ---------- the building, behind the stage of the Free Room ----------

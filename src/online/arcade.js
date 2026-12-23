@@ -139,7 +139,7 @@ export class Arcade {
     this.up = LANES.map(() => ({ up: Array(10).fill(true), at: -9999 }));
     this.tables = FOOS.map(() => ({ f: newFoos(), acc: 0, off: [0, 0], spin: 0, still: true }));
     this.sent = 0; this.kicks = 0;
-    const root = this.root = new THREE.Group(); this.world.scene.add(root);
+    const root = this.root = new THREE.Group(); root.matrixAutoUpdate = false; this.world.scene.add(root);
     const add = (o, x = 0, y = 0, z = 0) => { if (x || y || z) o.position.set(x, y, z); root.add(o); return o; };
     const board = (...a) => { const b = new Board(root, ...a); b.dark = true; return b; };
     this.b = {};
@@ -196,9 +196,8 @@ export class Arcade {
     this.hand.dart.scale.setScalar(0.6);
     for (const m of Object.values(this.hand)) { add(m); m.visible = false; }
 
-    root.updateMatrixWorld(true);
     const moving = new Set([...this.nets, ...this.balls, ...this.shades, ...this.stuck.flat(), ...this.bowls, this.arrow, this.dot, ...this.marbles, ...Object.values(this.hand)]);
-    for (const o of root.children) if (!moving.has(o)) o.matrixAutoUpdate = false;
+    for (const o of root.children) if (!moving.has(o)) { o.updateMatrix(); o.matrixAutoUpdate = false; }
     LANES.forEach((_, i) => this.setPins(i)); this.tables.forEach((_, i) => this.setTable(i));
     this.bar = document.createElement('div'); this.bar.className = 'oh-power hidden'; this.bar.innerHTML = '<span></span><i><s></s><u></u></i>'; game.hud.root.append(this.bar);
     this.show(false);
